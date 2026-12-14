@@ -4,6 +4,40 @@
 
 ---
 
+## 2026-12-14 · S6 任务墙 SSE
+
+**状态**：完成
+
+**改动文件**
+
+- api/app/routers/events.py（新增）
+- api/app/main.py（挂载 /api/events）
+
+**做了什么**
+
+- GET /api/events?batch_id= 返回 text/event-stream，Cookie 鉴权。
+- 每秒按 updated_at 增量查询任务，推送 job.updated（id、status、latency_ms、error_code）。
+- 批次进入 done/partial/cancelled 且无新事件时，推 batch.updated 并关闭流。
+- 15 秒一次 ping 心跳；客户端断开时退出循环。
+- 事件带自增 id 与 +00:00 时间戳。
+
+**验证（真实回显）**
+
+- 连接 b_sse 后收到 ping。
+- SQL 把任务改为 running，1 秒内收到 id:1 job.updated status=running。
+- 改为 succeeded，收到 id:2 job.updated status=succeeded latency=12345。
+- 批次置 done，收到 id:3 batch.updated，随后流正常关闭。
+
+**遗留**
+
+- 前端 EventSource 未接（S7）。
+- Last-Event-ID 断点续传未实现；前端重连后做一次全量刷新兜底。
+- 单进程每秒查库，20 个连接以内可接受；更大规模需要事件表或 Redis。
+
+**下一步**：S7 工作台前端
+
+---
+
 ## 2026-12-14 · S5 下载落盘与 ffprobe
 
 **状态**：完成

@@ -144,6 +144,9 @@ async def get_batch(
             "seed": job.seed,
             "cost": job.cost,
             "latency_ms": job.latency_ms,
+            "submitted_at": _iso(job.submitted_at) if job.submitted_at else None,
+            "finished_at": _iso(job.finished_at) if job.finished_at else None,
+            "created_at": _iso(job.created_at),
             "error_code": job.error_code,
             "error_msg": job.error_msg,
             "video_url": (

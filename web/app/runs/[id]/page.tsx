@@ -6,6 +6,7 @@ import {
   api,
   ApiError,
   BatchDetail,
+  JobRow,
   formatMs,
   statusLabel,
 } from "../../../lib/api";
@@ -14,6 +15,7 @@ type JobEvent = {
   job_id: string;
   status: string;
   latency_ms: number | null;
+  submitted_at: string | null;
   error_code: string | null;
 };
 
@@ -24,6 +26,23 @@ export default function RunPage() {
   const [detail, setDetail] = useState<BatchDetail | null>(null);
   const [error, setError] = useState("");
   const [connected, setConnected] = useState(false);
+  const [now, setNow] = useState(Date.now());
+
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+
+  function phaseText(job: JobRow): string {
+    if (job.status === "pending" || job.status === "queued") return "排队中";
+    const start = job.submitted_at || job.created_at;
+    const elapsed = start ? now - Date.parse(start) : 0;
+    if (job.status === "submitted" || job.status === "running") {
+      return "生成中 " + formatMs(elapsed);
+    }
+    if (job.status === "downloading") return "下载中 " + formatMs(elapsed);
+    return "耗时 " + formatMs(job.latency_ms);
+  }
 
   const refresh = useCallback(async () => {
     try {
@@ -61,6 +80,7 @@ export default function RunPage() {
                   ...job,
                   status: payload.status,
                   latency_ms: payload.latency_ms,
+                  submitted_at: payload.submitted_at || job.submitted_at,
                   error_code: payload.error_code,
                 }
               : job
@@ -190,8 +210,7 @@ export default function RunPage() {
                 </span>
               </div>
               <div className="job-meta">
-                {job.ratio} · {job.duration}s · {job.resolution || "-"} · 耗时{" "}
-                {formatMs(job.latency_ms)}
+                {job.ratio} · {job.duration}s · {job.resolution || "-"} · {phaseText(job)}
               </div>
               {job.error_msg ? (
                 <div className="job-meta" style={{ color: "#b91c1c" }}>

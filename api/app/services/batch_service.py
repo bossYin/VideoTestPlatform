@@ -32,6 +32,40 @@ def _fail(message: str) -> AppError:
     return AppError("VALIDATION_ERROR", message, 422)
 
 
+async def _p50_by_provider(
+    session: AsyncSession, provider_ids: list[int]
+) -> dict[int, tuple[int, float]]:
+    if not provider_ids:
+        return {}
+    rows = (
+        await session.execute(
+            select(Job.provider_id, Job.submitted_at, Job.finished_at)
+            .where(
+                Job.provider_id.in_(provider_ids),
+                Job.status == "succeeded",
+                Job.latency_ms.is_not(None),
+                Job.latency_ms >= 60000,
+                Job.submitted_at.is_not(None),
+                Job.finished_at.is_not(None),
+            )
+            .order_by(Job.finished_at.desc())
+            .limit(200)
+        )
+    ).all()
+
+    buckets: dict[int, list[float]] = {}
+    for provider_id, submitted, finished in rows:
+        buckets.setdefault(provider_id, []).append((finished - submitted).total_seconds())
+
+    result: dict[int, tuple[int, float]] = {}
+    for provider_id, values in buckets.items():
+        values.sort()
+        mid = len(values) // 2
+        p50 = values[mid] if len(values) % 2 else (values[mid - 1] + values[mid]) / 2
+        result[provider_id] = (len(values), p50)
+    return result
+
+
 async def create_batch(
     session: AsyncSession, user: User, payload: BatchCreate
 ) -> dict:
@@ -148,14 +182,26 @@ async def create_batch(
         per_provider[plan.provider.id] = (
             per_provider.get(plan.provider.id, 0) + payload.count
         )
-    waves = max(
-        math.ceil(count / max(providers[pid].concurrency, 1))
-        for pid, count in per_provider.items()
-    ) if per_provider else 0
+    stats = await _p50_by_provider(session, list(per_provider.keys()))
+    estimated_seconds = 0.0
+    samples = 0
+    history_ok = True
+    for pid, count in per_provider.items():
+        sample_count, p50 = stats.get(pid, (0, 0.0))
+        samples += sample_count
+        if sample_count >= 3 and p50 > 0:
+            base = p50
+        else:
+            base = WAVE_SECONDS
+            history_ok = False
+        waves = math.ceil(count / max(providers[pid].concurrency, 1))
+        estimated_seconds = max(estimated_seconds, waves * base)
 
     return {
         "batch_id": batch_id,
         "job_count": index,
         "estimated_cost": round(total_cost, 2),
-        "estimated_seconds": waves * WAVE_SECONDS + ESTIMATE_OVERHEAD,
+        "estimated_seconds": int(estimated_seconds + ESTIMATE_OVERHEAD),
+        "estimate_basis": "history" if history_ok else "default",
+        "estimate_samples": samples,
     }

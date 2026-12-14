@@ -17,6 +17,8 @@ export type Provider = {
   timeout_s: number;
   enabled: boolean;
   model_count: number;
+  p50_ms: number | null;
+  sample_count: number;
 };
 
 export type ModelInfo = {
@@ -46,6 +48,9 @@ export type JobRow = {
   latency_ms: number | null;
   error_code: string | null;
   error_msg: string | null;
+  submitted_at: string | null;
+  finished_at: string | null;
+  created_at: string | null;
   video_url: string | null;
   thumb_url: string | null;
 };

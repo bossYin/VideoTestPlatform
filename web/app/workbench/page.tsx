@@ -108,7 +108,27 @@ export default function WorkbenchPage() {
     const unit = item.price_unit === "second" ? item.price_per_run * duration : item.price_per_run;
     return sum + unit * count;
   }, 0);
-  const estimatedSeconds = jobCount ? 360 : 0;
+  const estimate = useMemo(() => {
+    let seconds = 0;
+    let samples = 0;
+    let history = true;
+    const activeProviders = providers.filter((item) => selectedProviders.includes(item.id));
+    for (const provider of activeProviders) {
+      const modelCount = chosen.filter((model) => model.provider_id === provider.id).length;
+      if (modelCount === 0) continue;
+      const hasHistory = (provider.sample_count || 0) >= 3 && !!provider.p50_ms;
+      if (!hasHistory) history = false;
+      samples += provider.sample_count || 0;
+      const base = hasHistory && provider.p50_ms ? provider.p50_ms / 1000 : 300;
+      const waves = Math.ceil((modelCount * count) / Math.max(provider.concurrency, 1));
+      seconds = Math.max(seconds, waves * base);
+    }
+    return {
+      seconds: seconds > 0 ? Math.round(seconds + 60) : 0,
+      history,
+      samples,
+    };
+  }, [providers, selectedProviders, chosen, count]);
 
   function toggleProvider(id: number) {
     const on = selectedProviders.includes(id);
@@ -326,8 +346,13 @@ export default function WorkbenchPage() {
             </div>
             <div className="estimate-row">
               <span>预估耗时</span>
-              <strong>{formatMs(estimatedSeconds * 1000)}</strong>
+              <strong>{formatMs(estimate.seconds * 1000)}</strong>
             </div>
+            <p className="muted" style={{ marginTop: 2, marginBottom: 8 }}>
+              {estimate.history
+                ? "基于 " + estimate.samples + " 条历史 P50"
+                : "历史样本不足，按 5 分钟/波估算"}
+            </p>
             <div className="estimate-row">
               <span>预估成本</span>
               <strong>¥{estimatedCost.toFixed(2)}</strong>

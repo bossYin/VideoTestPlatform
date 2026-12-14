@@ -4,6 +4,45 @@
 
 ---
 
+## 2026-12-14 · 修正预估与阶段展示
+
+**状态**：完成
+
+**改动文件**
+
+- api/app/services/batch_service.py
+- api/app/routers/providers.py
+- api/app/routers/batches.py
+- api/app/routers/events.py
+- web/lib/api.ts
+- web/app/workbench/page.tsx
+- web/app/runs/[id]/page.tsx
+
+**做了什么**
+
+- 预估不再写死 360 秒：按平台近 200 条成功任务算中位数，样本 ≥ 3 时用 P50，否则回退 5 分钟/波。
+- 过滤 latency < 60s 的样本，避免回放/缓存任务把中位数拉低。
+- 平台列表返回 p50_ms 与 sample_count，工作台显示「基于 N 条历史 P50」或「历史样本不足」。
+- 创建批次返回 estimate_basis 与 estimate_samples。
+- 任务墙按阶段显示：排队中 / 生成中 Xm / 下载中 Xm，每秒刷新。
+- SSE 的 job.updated 增加 submitted_at，批次详情增加 submitted_at / finished_at / created_at。
+
+**验证（真实回显）**
+
+- GET /api/providers -> p50_ms=1231327，sample_count=1（30 秒的回放任务已被过滤）。
+- POST /api/batches -> estimated_seconds=360，estimate_basis=default，estimate_samples=1。
+- 批次详情 submitted_at 原始值为 2026-12-14T08:52:30+00:00。
+- npm run build 成功，7 个路由；/workbench 与 /runs/b_s5test 均 200。
+
+**说明**
+
+- 目前库里只有 1 条有效生成记录（1231 秒），所以仍走默认估算；累计 3 条后自动切历史 P50。
+- 你自测「10s 720p 约 3 分钟」这个数据点目前没有入库；如果需要，可以加一个「平台参考耗时」配置项，让估算先按人工维护的基线走。
+
+**下一步**：S9 检测引擎与评分
+
+---
+
 ## 2026-12-14 · S8 对比视图与同步播放器
 
 **状态**：完成

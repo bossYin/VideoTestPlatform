@@ -11,14 +11,48 @@ from ..core.crypto import decrypt, encrypt, mask
 from ..core.db import get_session
 from ..core.errors import AppError
 from ..deps import get_current_user, require_admin
-from ..models.orm import AuditLog, Provider, ProviderModel, User
+from ..models.orm import AuditLog, Job, Provider, ProviderModel, User
 from ..schemas.providers import ModelCreate, ModelUpdate, ProviderCreate, ProviderUpdate
 
 router = APIRouter()
 models_router = APIRouter()
 
 
-def _provider_out(provider: Provider) -> dict:
+async def _p50_map(
+    session: AsyncSession, provider_ids: list[int]
+) -> dict[int, tuple[int, float]]:
+    if not provider_ids:
+        return {}
+    rows = (
+        await session.execute(
+            select(Job.provider_id, Job.submitted_at, Job.finished_at)
+            .where(
+                Job.provider_id.in_(provider_ids),
+                Job.status == "succeeded",
+                Job.latency_ms.is_not(None),
+                Job.latency_ms >= 60000,
+                Job.submitted_at.is_not(None),
+                Job.finished_at.is_not(None),
+            )
+            .order_by(Job.finished_at.desc())
+            .limit(200)
+        )
+    ).all()
+    buckets: dict[int, list[float]] = {}
+    for provider_id, submitted, finished in rows:
+        buckets.setdefault(provider_id, []).append((finished - submitted).total_seconds())
+    result: dict[int, tuple[int, float]] = {}
+    for provider_id, values in buckets.items():
+        values.sort()
+        mid = len(values) // 2
+        p50 = values[mid] if len(values) % 2 else (values[mid - 1] + values[mid]) / 2
+        result[provider_id] = (len(values), p50)
+    return result
+
+
+def _provider_out(
+    provider: Provider, stats: tuple[int, float] | None = None
+) -> dict:
     key = decrypt(provider.api_key_enc)
     return {
         "id": provider.id,
@@ -31,6 +65,8 @@ def _provider_out(provider: Provider) -> dict:
         "timeout_s": provider.timeout_s,
         "enabled": provider.enabled,
         "model_count": len(provider.models),
+        "p50_ms": int(stats[1] * 1000) if stats else None,
+        "sample_count": stats[0] if stats else 0,
     }
 
 
@@ -63,7 +99,8 @@ async def list_providers(
     session: AsyncSession = Depends(get_session),
 ) -> list[dict]:
     rows = (await session.scalars(select(Provider).order_by(Provider.id))).all()
-    return [_provider_out(p) for p in rows]
+    stats = await _p50_map(session, [p.id for p in rows])
+    return [_provider_out(p, stats.get(p.id)) for p in rows]
 
 
 @router.post("", status_code=201)

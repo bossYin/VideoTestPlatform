@@ -40,6 +40,7 @@ def _job_payload(job: Job) -> dict:
         "job_id": job.id,
         "status": job.status,
         "latency_ms": job.latency_ms,
+        "submitted_at": _iso(job.submitted_at),
         "error_code": job.error_code,
         "updated_at": _iso(job.updated_at),
     }

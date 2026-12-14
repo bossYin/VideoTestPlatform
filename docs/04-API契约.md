@@ -1,0 +1,269 @@
+# 04 API 契约
+
+Base：`/api`。全部 JSON，时间 ISO-8601 UTC。登录态走 HttpOnly Cookie，前端不接触 token。
+
+## 4.0 通用约定
+
+**成功**：直接返回资源对象或数组。
+```json
+{ "id": "j_01J...", "status": "succeeded" }
+```
+
+**失败**：统一错误信封。
+```json
+{
+  "error": {
+    "code": "PROVIDER_AUTH",
+    "message": "上游返回 401：invalid token",
+    "detail": { "provider_id": 1, "upstream_code": 401 }
+  }
+}
+```
+
+**分页**：`?page=1&size=20`，返回 `{"items":[],"total":0,"page":1,"size":20}`。
+
+**鉴权**：除 `/auth/login` 外全部需要会话 Cookie。未登录返回 401 `AUTH_REQUIRED`。
+
+## 4.1 认证
+
+### POST /api/auth/login
+```json
+{ "username": "admin", "password": "********" }
+```
+200：`Set-Cookie: vtp_session=...; HttpOnly; SameSite=Lax; Path=/`
+```json
+{ "user": { "id": 1, "username": "admin", "display_name": "管理员", "role": "admin", "must_change_password": true } }
+```
+错误：401 `AUTH_FAILED`；423 `ACCOUNT_LOCKED`（5 分钟内失败 5 次，锁 10 分钟）。
+
+### POST /api/auth/logout
+清 Cookie，204。
+
+### GET /api/auth/me
+返回当前用户。
+
+### POST /api/auth/password
+```json
+{ "old_password": "...", "new_password": "..." }
+```
+204。新密码 ≥ 8 位，且不能与旧密码相同。
+
+## 4.2 用户（admin）
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/api/users` | 列表 |
+| POST | `/api/users` | 建号 `{username, display_name, role, password}` |
+| PATCH | `/api/users/{id}` | 改角色、停用、重置密码 |
+| DELETE | `/api/users/{id}` | 逻辑停用，不物理删 |
+
+规则：不能停用自己；最后一个 admin 不能降级或停用。
+
+## 4.3 平台与模型（admin）
+
+### GET /api/providers
+```json
+[{
+  "id": 1, "name": "百度VOD", "protocol": "baidu_vod",
+  "base_url": "https://vod.gz.baidubce.com",
+  "api_key_tail": "yj1a", "concurrency": 3, "timeout_s": 900,
+  "enabled": true, "models": 2
+}]
+```
+
+### POST /api/providers
+```json
+{
+  "name": "百度VOD", "protocol": "baidu_vod",
+  "base_url": "https://vod.gz.baidubce.com",
+  "api_key": "vod-v3/...", "concurrency": 3, "timeout_s": 900
+}
+```
+密钥用 Fernet 加密存库，响应只回尾号。
+
+### POST /api/providers/{id}/probe
+发一个最小合法请求（或只做鉴权探测），返回：
+```json
+{ "ok": true, "latency_ms": 320, "message": "鉴权通过" }
+```
+失败时 `ok=false` 并带 `error.code`。
+
+### 模型管理
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/api/providers/{id}/models` | 列表 |
+| POST | `/api/providers/{id}/models` | 新增 |
+| PATCH | `/api/models/{id}` | 修改 |
+| DELETE | `/api/models/{id}` | 停用 |
+
+```json
+{
+  "alias": "Seedance 1.0 Pro 720p",
+  "upstream_model": "<上游真实模型名>",
+  "price_per_run": 3.5,
+  "price_unit": "run",
+  "ratios_json": ["16:9", "9:16", "1:1"],
+  "durations_json": [5, 10],
+  "resolutions_json": ["720p", "1080p"],
+  "param_style": "body"
+}
+```
+
+## 4.4 提示词库
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/api/prompts?category=` | 列表 |
+| POST | `/api/prompts` | 新增 |
+| PATCH | `/api/prompts/{id}` | 修改 |
+| DELETE | `/api/prompts/{id}` | 删除 |
+
+## 4.5 批次
+
+### POST /api/batches
+```json
+{
+  "name": "1205 口红A组",
+  "targets": [
+    { "provider_id": 1, "model_ids": [1] },
+    { "provider_id": 2, "model_ids": [5] }
+  ],
+  "prompt": "年轻女性在落地窗前试用口红，自然光，特写……",
+  "ratio": "16:9",
+  "duration": 5,
+  "resolution": "720p",
+  "count": 1,
+  "seed": null,
+  "options": { "watermark": false, "first_frame_asset_id": null }
+}
+```
+201：
+```json
+{
+  "batch_id": "b_01J...",
+  "job_count": 2,
+  "estimated_cost": 7.0,
+  "estimated_seconds": 240
+}
+```
+校验规则：
+- `prompt` 1–2000 字；
+- `ratio/duration/resolution` 必须在每个目标模型的能力列表内，否则 422 并指出哪个模型不支持；
+- `count` 1–5；
+- 同一批次内组合去重。
+
+### GET /api/batches
+分页，支持 `status`、`created_by`、`q`。
+
+### GET /api/batches/{id}
+```json
+{
+  "batch": { "id": "b_...", "name": "...", "status": "running", "created_at": "..." },
+  "summary": { "total": 2, "pending": 0, "running": 1, "succeeded": 1, "failed": 0, "cost": 7.0 },
+  "jobs": [ { "id": "j_...", "status": "succeeded", "verdict": "green", "thumb_url": "/api/assets/a_.../thumb" } ]
+}
+```
+
+### POST /api/batches/{id}/cancel
+取消所有非终态任务。
+
+### POST /api/batches/{id}/retry-failed
+把 failed/timeout 重新置为 pending，`retry_count` 不变。
+
+## 4.6 任务
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/api/jobs?batch_id=&status=&provider_id=` | 列表 |
+| GET | `/api/jobs/{id}` | 详情，含 assets / inspection / review |
+| POST | `/api/jobs/{id}/retry` | 单条重试 |
+| POST | `/api/jobs/{id}/cancel` | 单条取消 |
+| GET | `/api/jobs/{id}/raw` | 原始请求/响应（admin） |
+
+详情响应：
+```json
+{
+  "id": "j_...", "status": "succeeded", "provider": "百度VOD", "model": "Seedance 1.0 Pro 720p",
+  "prompt": "...", "ratio": "16:9", "duration": 5, "resolution": "720p",
+  "latency_ms": 187000, "cost": 3.5,
+  "assets": [{ "id": "a_...", "kind": "video", "url": "/api/assets/a_.../file", "width": 1280, "height": 720, "duration_ms": 5000, "fps": 24, "bit_rate": 4200000, "sha256": "..." }],
+  "inspection": { "verdict": "yellow", "score": 78, "checks": [] },
+  "review": { "dims": { "quality": 4, "motion": 3, "consistency": 4, "usable": 3 }, "comment": "动作偏快" }
+}
+```
+
+## 4.7 资源文件
+
+### GET /api/assets/{id}/file
+返回视频，支持 `Range`，用于拖动进度。`Content-Type: video/mp4`，`Accept-Ranges: bytes`。
+未登录 401；非本人批次按角色放行（v1 全团队可见）。
+
+### GET /api/assets/{id}/thumb
+封面 JPEG，宽度 480。
+
+## 4.8 评分
+
+### POST /api/jobs/{id}/review
+```json
+{
+  "dims": { "quality": 4, "motion": 3, "consistency": 4, "usable": 3 },
+  "comment": "第 2 秒手部有轻微形变"
+}
+```
+每维 1–5；同一用户重复提交为更新。
+
+## 4.9 SSE
+
+### GET /api/events?batch_id=b_...
+```
+event: job.updated
+data: {"job_id":"j_...","status":"running","elapsed_ms":42000,"verdict":null}
+
+event: batch.updated
+data: {"batch_id":"b_...","status":"done","summary":{...}}
+
+event: ping
+data: {}
+```
+实现：服务端每 1 秒查 `updated_at > last_seen` 的 job，最多推 50 条；15 秒无事件发 ping。前端 `EventSource`，断线自动重连并用 `Last-Event-ID` 或全量刷新兜底。
+
+## 4.10 榜单
+
+### GET /api/stats/providers?days=30
+```json
+[{
+  "provider_id": 1, "name": "百度VOD",
+  "jobs": 120, "succeeded": 115, "success_rate": 0.958,
+  "p50_ms": 165000, "p95_ms": 240000,
+  "avg_cost": 3.5, "red_rate": 0.06, "yellow_rate": 0.18,
+  "avg_review": 3.7
+}]
+```
+
+## 4.11 导出
+
+### GET /api/batches/{id}/export.xlsx
+列：任务 ID、平台、模型、提示词、比例、时长、分辨率、状态、耗时、成本、实际宽高、实际时长、码率、编码器、SHA256、检测结论、红灯项、四维评分、备注。
+
+## 4.12 错误码
+
+| code | HTTP | 含义 |
+|---|---|---|
+| `AUTH_REQUIRED` | 401 | 未登录或会话过期 |
+| `AUTH_FAILED` | 401 | 账号或密码错误 |
+| `ACCOUNT_LOCKED` | 423 | 失败次数过多 |
+| `FORBIDDEN` | 403 | 角色不足 |
+| `NOT_FOUND` | 404 | 资源不存在 |
+| `VALIDATION_ERROR` | 422 | 参数不合法 |
+| `PROVIDER_AUTH` | 502 | 上游鉴权失败 |
+| `PROVIDER_RATE_LIMIT` | 502 | 上游限流 |
+| `PROVIDER_QUOTA` | 502 | 余额/配额不足 |
+| `PROVIDER_MODERATION` | 502 | 内容审核拒绝 |
+| `PROVIDER_TIMEOUT` | 504 | 上游超时 |
+| `PROVIDER_ERROR` | 502 | 其他上游错误 |
+| `ASSET_DOWNLOAD_FAILED` | 500 | 视频下载失败 |
+| `ASSET_EXPIRED` | 410 | 上游链接已过期 |
+| `INTERNAL` | 500 | 未预期错误 |
+
+上游错误统一映射到上表，原始报文放 `jobs.raw_response_json`，详情页可展开。

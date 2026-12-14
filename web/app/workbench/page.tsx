@@ -8,7 +8,6 @@ import {
   formatMs,
   ModelInfo,
   Provider,
-  User,
 } from "../../lib/api";
 
 function intersectStrings(lists: string[][]): string[] {
@@ -23,7 +22,6 @@ function intersectNumbers(lists: number[][]): number[] {
 
 export default function WorkbenchPage() {
   const router = useRouter();
-  const [user, setUser] = useState<User | null>(null);
   const [providers, setProviders] = useState<Provider[]>([]);
   const [models, setModels] = useState<Record<number, ModelInfo[]>>({});
   const [selectedProviders, setSelectedProviders] = useState<number[]>([]);
@@ -40,8 +38,7 @@ export default function WorkbenchPage() {
   useEffect(() => {
     async function load() {
       try {
-        const me = await api<{ user: User }>("/api/auth/me");
-        setUser(me.user);
+        await api("/api/auth/me");
         const list = await api<Provider[]>("/api/providers");
         const enabled = list.filter((item) => item.enabled);
         setProviders(enabled);
@@ -151,10 +148,6 @@ export default function WorkbenchPage() {
     );
   }
 
-  async function logout() {
-    await api("/api/auth/logout", { method: "POST" }).catch(() => undefined);
-    router.replace("/login");
-  }
 
   async function submit() {
     if (!prompt.trim()) {
@@ -209,13 +202,8 @@ export default function WorkbenchPage() {
   return (
     <div className="shell">
       <div className="topbar">
-        <div className="brand">视频生成测试平台</div>
-        <div className="muted">
-          {user ? user.display_name || user.username : ""}
-          <button className="btn" style={{ marginLeft: 12 }} onClick={logout}>
-            退出
-          </button>
-        </div>
+        <h1 className="title" style={{ marginBottom: 0 }}>新建测试</h1>
+        <div className="muted">选平台和模型，提交后自动进入任务墙</div>
       </div>
 
       {error ? <div className="alert alert-error">{error}</div> : null}

@@ -99,3 +99,11 @@ input:focus, textarea:focus, select:focus { outline: 2px solid #bfdbfe; border-c
 .meta-table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .meta-table th, .meta-table td { border-bottom: 1px solid #eef0f2; padding: 8px; text-align: left; white-space: nowrap; }
 .meta-table th { color: #6b7280; font-weight: 600; }
+
+.nav { position: sticky; top: 0; z-index: 30; background: #fff; border-bottom: 1px solid #e5e7eb; }
+.nav-inner { max-width: 1240px; margin: 0 auto; padding: 10px 24px; display: flex; align-items: center; gap: 20px; }
+.nav-brand { font-size: 16px; font-weight: 700; color: #111827; margin-right: 8px; }
+.nav-link { font-size: 14px; color: #4b5563; font-weight: 600; padding: 4px 2px; border-bottom: 2px solid transparent; }
+.nav-link.active { color: #1d4ed8; border-bottom-color: #1d4ed8; }
+.nav-spacer { flex: 1; }
+.two-col > * { min-width: 0; }

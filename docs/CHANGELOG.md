@@ -1,0 +1,196 @@
+# 开发日志（CHANGELOG）
+
+> 规则：每次改代码前先读本文件；每次改完追加一条。倒序排列，最新在最上面。
+
+---
+
+## 2026-12-14 · S4 调度与百度提交/轮询
+
+**状态**：完成
+
+**改动文件**
+
+- api/app/worker.py（新增）
+- api/app/services/runner.py（新增）
+- api/app/core/config.py（poll_intervals、max_tasks、poll_seconds）
+- api/app/adapters/base.py（记录 last_request）
+- api/app/adapters/baidu.py（提交时保存 last_request）
+
+**做了什么**
+
+- 数据库队列：按 created_at 领取 pending，用 UPDATE ... WHERE status='pending' 防止重复领取。
+- 每平台独立 asyncio.Semaphore；worker 全局最多 16 个在途任务。
+- 提交成功写 submitted，保存 provider_task_id、raw_request、raw_response。
+- 轮询退避 10/15/20/25/30 秒；连续 3 次 unknown 判失败。
+- 轮询网络异常不再消耗任务重试次数，只记录并继续等待；总超时按 submitted_at 计算，不随重试重置。
+- 提交类错误：可重试最多 2 次，回 pending 重投；鉴权、审核、配额等不可重试直接失败。
+- 崩溃恢复：启动时把 queued/submitted/running 放回 pending，已有 provider_task_id 的直接续轮询，不重复提交。
+- 任务终态后自动刷新批次状态为 done 或 partial。
+- 成功后清空 error_code 与 error_msg。
+
+**验证（真实回显）**
+
+- 任务 j_1a2739a28e31c046397：16:10:20 submitted，16:30:51 succeeded，latency 1,231,327 ms，retry_count 2，error 清空。
+- 中途两次 httpx 轮询超时，日志显示继续等待，未被判死。
+- worker 重启后 recover_stale 恢复 1 条在途任务，凭 provider_task_id 续轮询，上游 task id 未变，没有重复提交。
+- 批次 b_1a2739a28e36846f697 自动置 done。
+- 上游响应：720p、5s、seed 55066、completion_tokens 108,900。
+
+**修复**
+
+- 轮询瞬时超时原会消耗重试次数并最终失败，改为记录后继续。
+- 总超时原按每次尝试重置，改为 submitted_at + timeout_s。
+- Seedance 实测排队 20 分钟，900s 默认偏短；百度平台 timeout 改为 1800s，UI 默认值应为 1800。
+
+**遗留**
+
+- 下载与 ffprobe 未做（S5）。视频 URL 24 小时有效，窗口内必须下载。
+- 取消接口未做；worker 每轮会 refresh 检查 cancelled，底层能力已就绪。
+- 多 worker 的队列锁未验证（v1 单 worker）。
+- latency_ms 含重试等待，不是纯上游耗时。
+
+**下一步**：S5 下载落盘与 ffprobe
+
+---
+
+## 2026-12-14 · S3 批次创建与任务展开
+
+**状态**：完成
+
+**改动文件**
+
+- api/app/schemas/batches.py（新增）
+- api/app/services/batch_service.py（新增）
+- api/app/routers/batches.py（新增）
+- api/app/main.py（挂载路由）
+
+**做了什么**
+
+- 批次创建：按 平台 × 模型 × 数量 展开成 pending 任务。
+- 校验：平台存在且启用、模型归属正确且启用、比例/时长/分辨率在模型能力内、count 1 到 5、prompt 1 到 2000 字。
+- 去重：同一批次内 (provider, model) 组合不重复展开。
+- 成本：支持按次与按秒两种计费单位，返回预估成本与预估耗时。
+- 批次列表分页；详情返回各状态计数、总成本、任务列表。
+- 时间统一输出 UTC（+00:00），详情补 created_by 用户名。
+
+**验证（真实回显）**
+
+- POST /api/batches -> {"batch_id":"b_1a2738b15c8e80e9a8e","job_count":2,"estimated_cost":8.0,"estimated_seconds":360}
+- 批次详情 -> pending=2，cost=8.0，两条任务 status=pending，模型 Seedance 2.0 Fast
+- 比例 21:9 -> 422 模型不支持比例 21:9
+- 模型 999 -> 422 模型 999 不存在
+- 原始响应 created_at = 2026-12-14T07:54:50.076434+00:00
+
+**修复**
+
+- 列表与详情时间戳补 UTC 后缀，避免前端按本地时区误读。
+- 详情 created_by 之前为 null，改为查用户名返回。
+
+**遗留**
+
+- 批次状态固定 running，等 S6 汇总后置 done/partial。
+- 取消与失败重试接口未做（S4/S6）。
+- 预估耗时为粗略值（每波 300s），接入历史 P50 后再校准。
+
+**下一步**：S4 调度与百度提交/轮询
+
+---
+
+## 2026-12-14 · S2 平台与模型管理
+
+**状态**：完成
+
+**改动文件**
+
+- api/app/core/crypto.py（新增）
+- api/app/schemas/providers.py（新增）
+- api/app/routers/providers.py（新增）
+- api/app/main.py（挂载路由）
+- api/app/adapters/base.py（修复 ProviderConfig 缺 protocol）
+- api/requirements.txt（加 cryptography）
+
+**做了什么**
+
+- 平台 CRUD：列表、新增、修改、停用（软删）。
+- 密钥用 Fernet 加密存库，密钥由 app_secret 派生；接口只回尾号 4 位和 has_key。
+- 模型 CRUD：别名、上游模型名、单价、计费单位、比例/时长/分辨率能力、参数风格。
+- 连通性测试：解密 key 后走 BaiduVodAdapter.probe()，用不存在的任务 ID 探测，不产生费用。
+- 所有写操作记审计日志，且不记录 key 明文。
+
+**验证（真实回显）**
+
+- 新增平台 -> {"id":1,"name":"百度VOD","api_key_tail":"yj1a","has_key":true,"model_count":0}
+- 新增模型 -> 201，别名 Seedance 2.0 Fast，upstream doubao-seedance-2-0-fast-260128
+- 连通性测试 -> {"ok":true,"message":"鉴权通过","http_status":404}
+- 修改平台并发 3 -> 4，返回 model_count=1
+- 修改模型单价 3.5 -> 4.0
+- member 读平台列表 200，写平台 403 FORBIDDEN
+
+**修过的 Bug**
+
+- 首次 probe 返回 500：ProviderConfig 缺 protocol 字段，registry 取不到适配器。已在 dataclass 增加 protocol 并在构造时传入，复测通过。
+
+**遗留**
+
+- 平台/模型删除均为软停用，没有硬删；后续如需要硬删，先检查 jobs 引用。
+- 列表未分页，平台数量少，暂不需要。
+- 本地开发库已有测试数据：admin 与 tester（密码见本机，不入仓库）、平台 id=1、模型 id=1。
+
+**下一步**：S3 批次创建与任务展开
+
+---
+
+## 2026-12-14 · S1 项目骨架与登录
+
+**状态**：完成
+
+**改动文件**
+
+- api/app/core/config.py
+- api/app/core/db.py
+- api/app/core/errors.py
+- api/app/core/security.py
+- api/app/models/orm.py
+- api/app/schemas/auth.py
+- api/app/schemas/users.py
+- api/app/deps.py
+- api/app/services/seed.py
+- api/app/routers/auth.py
+- api/app/routers/users.py
+- api/app/main.py
+- api/requirements.txt
+- run-api.ps1
+
+**做了什么**
+
+- FastAPI 骨架，10 张表一次性建好。
+- SQLite WAL + busy_timeout + foreign_keys，启动自动建表、自动种子 admin。
+- argon2id 密码哈希，JWT 放 HttpOnly Cookie，7 天有效。
+- 登录失败 5 次锁 10 分钟；错误统一 error 信封。
+- 用户管理：建号、改角色、停用、重置密码；最后一个管理员不可降级或停用，不能停用自己。
+- 改密接口；审计日志记录登录、建号、改密。
+
+**验证**
+
+- GET /api/health -> {"status":"ok","version":"0.1.0","env":"dev"}
+- 登录 admin -> must_change_password=true
+- 错误密码 -> 401 AUTH_FAILED
+- 建号 tester -> 201
+- 改密后新密码可登录，must_change_password=false
+- member 访问 /api/users -> 403
+- admin 降级自己 -> 422；停用自己 -> 422
+- PRAGMA journal_mode = wal；10 张表存在；审计日志 6 条
+
+**遗留**
+
+- 改密后旧 JWT 在过期前仍有效，v2 加 token 版本号。
+- 未接 Alembic，当前 create_all。
+
+**下一步**：S2 平台与模型管理
+
+---
+
+## 2026-12-14 · 项目启动
+
+- 完成九份设计与接口文档。
+- 百度 VOD Seedance 适配器实测跑通（cgt-20261214151631-negvt，303 秒，720p/24fps/5.088s）。

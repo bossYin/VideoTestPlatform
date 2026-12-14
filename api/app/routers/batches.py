@@ -1,0 +1,151 @@
+from __future__ import annotations
+
+from datetime import datetime, timezone
+
+from fastapi import APIRouter, Depends, Query
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from ..core.db import get_session
+from ..core.errors import AppError
+from ..deps import get_current_user
+from ..models.orm import Batch, Job, Provider, ProviderModel, User
+from ..schemas.batches import BatchCreate
+from ..services.batch_service import create_batch
+
+router = APIRouter()
+
+STATUSES = [
+    "pending",
+    "queued",
+    "submitted",
+    "running",
+    "downloading",
+    "succeeded",
+    "failed",
+    "timeout",
+    "cancelled",
+]
+
+
+def _iso(value: datetime) -> str:
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc).isoformat()
+
+
+def _batch_out(batch: Batch, created_by: str | None = None) -> dict:
+    return {
+        "id": batch.id,
+        "name": batch.name,
+        "status": batch.status,
+        "total_jobs": batch.total_jobs,
+        "created_by": created_by,
+        "stats": batch.stats_json,
+        "created_at": _iso(batch.created_at),
+        "updated_at": _iso(batch.updated_at),
+    }
+
+
+@router.post("", status_code=201)
+async def post_batch(
+    payload: BatchCreate,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> dict:
+    return await create_batch(session, user, payload)
+
+
+@router.get("")
+async def list_batches(
+    page: int = Query(default=1, ge=1),
+    size: int = Query(default=20, ge=1, le=100),
+    _user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> dict:
+    total = int(await session.scalar(select(func.count()).select_from(Batch)) or 0)
+    rows = (
+        await session.execute(
+            select(Batch, User.username)
+            .join(User, Batch.created_by == User.id)
+            .order_by(Batch.created_at.desc())
+            .offset((page - 1) * size)
+            .limit(size)
+        )
+    ).all()
+    return {
+        "items": [_batch_out(batch, username) for batch, username in rows],
+        "total": total,
+        "page": page,
+        "size": size,
+    }
+
+
+@router.get("/{batch_id}")
+async def get_batch(
+    batch_id: str,
+    _user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> dict:
+    batch = await session.get(Batch, batch_id)
+    if batch is None:
+        raise AppError("NOT_FOUND", "批次不存在", 404)
+
+    counts = dict(
+        (
+            await session.execute(
+                select(Job.status, func.count())
+                .where(Job.batch_id == batch_id)
+                .group_by(Job.status)
+            )
+        ).all()
+    )
+    summary = {status: int(counts.get(status, 0)) for status in STATUSES}
+    summary["total"] = sum(summary.values())
+    summary["cost"] = round(
+        float(
+            await session.scalar(
+                select(func.coalesce(func.sum(Job.cost), 0)).where(
+                    Job.batch_id == batch_id
+                )
+            )
+            or 0
+        ),
+        2,
+    )
+
+    rows = (
+        await session.execute(
+            select(Job, Provider.name, ProviderModel.alias)
+            .join(Provider, Job.provider_id == Provider.id)
+            .join(ProviderModel, Job.provider_model_id == ProviderModel.id)
+            .where(Job.batch_id == batch_id)
+            .order_by(Job.idx)
+        )
+    ).all()
+
+    jobs = [
+        {
+            "id": job.id,
+            "status": job.status,
+            "provider": provider_name,
+            "model": model_alias,
+            "ratio": job.ratio,
+            "duration": job.duration,
+            "resolution": job.resolution,
+            "seed": job.seed,
+            "cost": job.cost,
+            "latency_ms": job.latency_ms,
+            "error_code": job.error_code,
+            "error_msg": job.error_msg,
+            "thumb_url": None,
+        }
+        for job, provider_name, model_alias in rows
+    ]
+
+    creator = await session.get(User, batch.created_by)
+    return {
+        "batch": _batch_out(batch, creator.username if creator else None),
+        "summary": summary,
+        "jobs": jobs,
+    }

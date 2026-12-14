@@ -1,0 +1,49 @@
+from __future__ import annotations
+
+from contextlib import asynccontextmanager
+
+from fastapi import Depends, FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from .core.config import settings
+from .core.db import SessionLocal, engine, get_session, init_db
+from .core.errors import AppError, app_error_handler
+from .routers import auth, batches, providers, users
+from .services.seed import seed_admin
+
+VERSION = "0.1.0"
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    await init_db()
+    async with SessionLocal() as session:
+        await seed_admin(session)
+    yield
+    await engine.dispose()
+
+
+app = FastAPI(title="VideoTestPlatform", version=VERSION, lifespan=lifespan)
+app.add_exception_handler(AppError, app_error_handler)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+app.include_router(auth.router, prefix="/api/auth", tags=["auth"])
+app.include_router(users.router, prefix="/api/users", tags=["users"])
+app.include_router(providers.router, prefix="/api/providers", tags=["providers"])
+app.include_router(providers.models_router, prefix="/api/models", tags=["models"])
+app.include_router(batches.router, prefix="/api/batches", tags=["batches"])
+
+
+@app.get("/api/health")
+async def health(session: AsyncSession = Depends(get_session)) -> dict:
+    await session.execute(text("SELECT 1"))
+    return {"status": "ok", "version": VERSION, "env": settings.app_env}

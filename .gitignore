@@ -34,3 +34,6 @@ Thumbs.db
 .vscode/
 .idea/
 
+
+# 本地验证依赖
+.deps/

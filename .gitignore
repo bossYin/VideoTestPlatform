@@ -37,3 +37,6 @@ Thumbs.db
 
 # 本地验证依赖
 .deps/
+
+# 前端构建缓存
+.npm-cache/

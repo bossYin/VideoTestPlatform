@@ -4,6 +4,55 @@
 
 ---
 
+## 2026-12-14 · S7 工作台与任务墙前端
+
+**状态**：完成
+
+**改动文件**
+
+- web/package.json、package-lock.json
+- web/next.config.mjs（/api 反代到 8000）
+- web/tsconfig.json
+- web/app/layout.tsx、globals.css、page.tsx
+- web/app/login/page.tsx
+- web/app/workbench/page.tsx
+- web/app/runs/[id]/page.tsx
+- web/lib/api.ts
+
+**做了什么**
+
+- Next.js 15.5.29 + React 19，纯 CSS，不引入 UI 库。
+- 登录页：账号密码，失败显示后端错误信息。
+- 工作台：平台多选、模型多选、提示词、比例/时长/分辨率联动（取所选模型能力交集）、条数、任务数/耗时/成本预估。
+- 提交后跳转任务墙，实时进度条与状态计数。
+- 任务墙接 SSE：job.updated 局部更新，终态时全量刷新拿视频地址。
+- 卡片内直接播放已下载视频，失败显示错误码与原因。
+- 未登录访问自动跳转 /login。
+
+**验证（真实回显）**
+
+- npm run build 成功，6 个路由全部生成，首页首包 103 kB。
+- 经 3000 端口访问 /login -> 200，页面含「登录」。
+- 经 /api 反代登录 -> 200，返回 admin。
+- 经 /api 反代取平台 -> 200，百度VOD，model_count=1。
+- /workbench -> 200；/runs/b_s5test -> 200。
+
+**修复**
+
+- 初版 next 15.1.6 有 CVE-2025-66478 告警，升级到 15.5.29。
+- 根目录误生成 package-lock.json 导致 Next 误判 workspace root，已删除。
+
+**遗留**
+
+- 对比视图未做（S8）。
+- 设置页（平台/模型/用户）未做，目前只能调 API。
+- 评分表单未做（S9）。
+- 移动端只做了基础响应式，未专门适配。
+
+**下一步**：S8 对比视图与播放器
+
+---
+
 ## 2026-12-14 · S6 任务墙 SSE
 
 **状态**：完成

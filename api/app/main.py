@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from .core.config import settings
 from .core.db import SessionLocal, engine, get_session, init_db
 from .core.errors import AppError, app_error_handler
-from .routers import auth, batches, providers, users
+from .routers import assets, auth, batches, jobs, providers, users
 from .services.seed import seed_admin
 
 VERSION = "0.1.0"
@@ -41,6 +41,8 @@ app.include_router(users.router, prefix="/api/users", tags=["users"])
 app.include_router(providers.router, prefix="/api/providers", tags=["providers"])
 app.include_router(providers.models_router, prefix="/api/models", tags=["models"])
 app.include_router(batches.router, prefix="/api/batches", tags=["batches"])
+app.include_router(jobs.router, prefix="/api/jobs", tags=["jobs"])
+app.include_router(assets.router, prefix="/api/assets", tags=["assets"])
 
 
 @app.get("/api/health")

@@ -4,6 +4,52 @@
 
 ---
 
+## 2026-12-14 · S5 下载落盘与 ffprobe
+
+**状态**：完成
+
+**改动文件**
+
+- api/app/services/storage.py（新增）
+- api/app/services/media.py（新增）
+- api/app/services/downloader.py（新增）
+- api/app/routers/jobs.py（新增）
+- api/app/routers/assets.py（新增）
+- api/app/routers/batches.py（详情补 video_url 与 thumb_url）
+- api/app/services/runner.py（成功路径接下载）
+- api/app/main.py（挂载路由）
+
+**做了什么**
+
+- 流式下载，单文件上限 200MB，边下边算 SHA256，先写 .part 再原子替换。
+- ffprobe 落库：宽、高、时长、帧率、编码、码率、完整 probe 原文。
+- ffmpeg 抽第 1 秒封面，失败不阻断主流程。
+- assets 表写两类记录：video 与 cover。
+- runner 成功后进入 downloading，下载并解析完成才置 succeeded；失败重试 3 次后 ASSET_DOWNLOAD_FAILED。
+- GET /api/assets/{id}/file 支持 Range，GET /thumb 返回封面。
+- GET /api/jobs/{id} 返回任务详情与资产列表。
+- POST /api/jobs/{id}/fetch-asset 用已保存的 video_url 补抓，用于恢复与历史回填。
+- 批次详情的每个任务返回 video_url 与 thumb_url。
+
+**验证（真实回显）**
+
+- 对 S4 任务补抓：1280x720，5088 ms，24 fps，h264，1,549,294 字节，SHA256 9a5a7ea64147...
+- Range bytes=100-199 -> 206，100 字节，Content-Range 100-199/1549294
+- 完整文件 -> 200，1,549,294 字节；封面 -> 200，59,110 字节 image/jpeg
+- 回放集成：新建 j_s5test 复用已成功任务 ID，worker 轮询成功后自动下载，30,895 ms 完成，video 与 cover 两条资产落库，批次置 done
+- 两次下载同一视频 SHA256 一致，可直接作为去重依据
+- 批次详情返回 /api/assets/{id}/file 与 /thumb
+
+**遗留**
+
+- 检测与重复判定未做（S9）。
+- 封面抽取失败时没有占位图，前端需处理 thumb_url 为 null。
+- 90 天清理策略未做。
+
+**下一步**：S6 任务墙 SSE
+
+---
+
 ## 2026-12-14 · S4 调度与百度提交/轮询
 
 **状态**：完成

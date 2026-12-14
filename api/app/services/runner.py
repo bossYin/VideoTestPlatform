@@ -15,6 +15,7 @@ from ..core.config import settings
 from ..core.crypto import decrypt
 from ..core.db import SessionLocal
 from ..models.orm import Batch, Job, Provider, ProviderModel
+from .downloader import fetch_asset
 
 TERMINAL = {"succeeded", "failed", "timeout", "cancelled"}
 ACTIVE = {"pending", "queued", "submitted", "running", "downloading"}
@@ -251,9 +252,50 @@ async def run_job(claim: Claim, http: httpx.AsyncClient, sem: asyncio.Semaphore)
                 job.raw_response_json = poll.raw
 
                 if poll.state == "succeeded":
-                    job.status = "succeeded"
+                    video_url = (poll.raw.get("content") or {}).get("video_url")
+                    if not video_url:
+                        await _finish_with_error(
+                            session,
+                            job,
+                            "PROVIDER_BAD_RESPONSE",
+                            "成功响应缺少 video_url",
+                            False,
+                        )
+                        return
+
+                    job.status = "downloading"
                     job.error_code = None
                     job.error_msg = None
+                    await session.commit()
+
+                    asset = None
+                    for attempt in range(3):
+                        try:
+                            asset = await fetch_asset(http, session, job, video_url)
+                            break
+                        except Exception as exc:  # noqa: BLE001
+                            message = (
+                                f"{type(exc).__name__}: {exc}"
+                                if str(exc)
+                                else type(exc).__name__
+                            )
+                            job.error_msg = message
+                            await session.commit()
+                            log(f"{job.id} 下载失败 {attempt + 1}/3：{message}")
+                            if attempt < 2:
+                                await asyncio.sleep(3)
+
+                    if asset is None:
+                        await _finish_with_error(
+                            session,
+                            job,
+                            "ASSET_DOWNLOAD_FAILED",
+                            job.error_msg or "视频下载失败",
+                            False,
+                        )
+                        return
+
+                    job.status = "succeeded"
                     job.finished_at = utcnow()
                     submitted = _aware(job.submitted_at)
                     job.latency_ms = (
@@ -262,7 +304,10 @@ async def run_job(claim: Claim, http: httpx.AsyncClient, sem: asyncio.Semaphore)
                         else None
                     )
                     await session.commit()
-                    log(f"{job.id} 成功，耗时 {job.latency_ms} ms")
+                    log(
+                        f"{job.id} 成功，耗时 {job.latency_ms} ms，"
+                        f"{asset.width}x{asset.height} {asset.duration_ms} ms"
+                    )
                     await _refresh_batch(session, job.batch_id)
                     return
 

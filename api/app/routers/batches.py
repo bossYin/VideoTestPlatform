@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..core.db import get_session
 from ..core.errors import AppError
 from ..deps import get_current_user
-from ..models.orm import Batch, Job, Provider, ProviderModel, User
+from ..models.orm import Asset, Batch, Job, Provider, ProviderModel, User
 from ..schemas.batches import BatchCreate
 from ..services.batch_service import create_batch
 
@@ -124,6 +124,14 @@ async def get_batch(
         )
     ).all()
 
+    job_ids = [job.id for job, _provider, _model in rows]
+    asset_rows = (
+        await session.scalars(select(Asset).where(Asset.job_id.in_(job_ids)))
+    ).all() if job_ids else []
+    assets_by_job: dict[str, dict[str, Asset]] = {}
+    for asset in asset_rows:
+        assets_by_job.setdefault(asset.job_id, {})[asset.kind] = asset
+
     jobs = [
         {
             "id": job.id,
@@ -138,7 +146,16 @@ async def get_batch(
             "latency_ms": job.latency_ms,
             "error_code": job.error_code,
             "error_msg": job.error_msg,
-            "thumb_url": None,
+            "video_url": (
+                f"/api/assets/{assets_by_job[job.id]['video'].id}/file"
+                if "video" in assets_by_job.get(job.id, {})
+                else None
+            ),
+            "thumb_url": (
+                f"/api/assets/{assets_by_job[job.id]['cover'].id}/thumb"
+                if "cover" in assets_by_job.get(job.id, {})
+                else None
+            ),
         }
         for job, provider_name, model_alias in rows
     ]

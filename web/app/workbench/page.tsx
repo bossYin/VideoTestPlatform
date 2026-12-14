@@ -77,15 +77,15 @@ export default function WorkbenchPage() {
   }, [chosen]);
 
   const durationOptions = useMemo(() => {
-    if (chosen.length === 0) return [5, 10];
+    if (chosen.length === 0) return [4, 5, 6, 8, 10, 12];
     const values = intersectNumbers(chosen.map((m) => m.durations));
-    return values.length ? values : [5, 10];
+    return values.length ? values : [4, 5, 6, 8, 10, 12];
   }, [chosen]);
 
   const resolutionOptions = useMemo(() => {
-    if (chosen.length === 0) return ["720p"];
+    if (chosen.length === 0) return ["480p", "720p", "1080p"];
     const values = intersectStrings(chosen.map((m) => m.resolutions));
-    return values.length ? values : ["720p"];
+    return values.length ? values : ["480p", "720p", "1080p"];
   }, [chosen]);
 
   useEffect(() => {

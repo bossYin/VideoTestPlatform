@@ -204,6 +204,13 @@ export default function RunPage() {
           <button
             className="btn"
             style={{ marginLeft: 12 }}
+            onClick={() => router.push("/runs")}
+          >
+            返回历史批次
+          </button>
+          <button
+            className="btn"
+            style={{ marginLeft: 8 }}
             onClick={() => router.push("/compare?batch=" + batchId)}
           >
             对比

@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..core.db import get_session
 from ..core.errors import AppError
 from ..deps import get_current_user
-from ..models.orm import Asset, Batch, Job, Provider, ProviderModel, User
+from ..models.orm import Asset, Batch, Inspection, Job, Provider, ProviderModel, User
 from ..schemas.batches import BatchCreate
 from ..services.batch_service import create_batch
 
@@ -132,6 +132,11 @@ async def get_batch(
     for asset in asset_rows:
         assets_by_job.setdefault(asset.job_id, {})[asset.kind] = asset
 
+    inspection_rows = (
+        await session.scalars(select(Inspection).where(Inspection.job_id.in_(job_ids)))
+    ).all() if job_ids else []
+    inspections_by_job = {row.job_id: row for row in inspection_rows}
+
     jobs = [
         {
             "id": job.id,
@@ -147,6 +152,8 @@ async def get_batch(
             "submitted_at": _iso(job.submitted_at) if job.submitted_at else None,
             "finished_at": _iso(job.finished_at) if job.finished_at else None,
             "created_at": _iso(job.created_at),
+            "verdict": inspections_by_job[job.id].verdict if job.id in inspections_by_job else None,
+            "score": inspections_by_job[job.id].score if job.id in inspections_by_job else None,
             "error_code": job.error_code,
             "error_msg": job.error_msg,
             "video_url": (

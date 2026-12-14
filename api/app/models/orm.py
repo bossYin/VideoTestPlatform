@@ -172,6 +172,7 @@ class Asset(Base):
     fps: Mapped[float | None] = mapped_column(nullable=True)
     codec: Mapped[str | None] = mapped_column(String(32), nullable=True)
     bit_rate: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    phash: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
     probe_json: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 

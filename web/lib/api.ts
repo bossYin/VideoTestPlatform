@@ -53,6 +53,58 @@ export type JobRow = {
   created_at: string | null;
   video_url: string | null;
   thumb_url: string | null;
+  verdict: string | null;
+  score: number | null;
+};
+
+export type InspectionCheck = {
+  key: string;
+  level: "pass" | "warn" | "fail";
+  title: string;
+  detail: string;
+  evidence: Record<string, unknown>;
+};
+
+export type Inspection = {
+  verdict: string;
+  score: number;
+  checks: InspectionCheck[];
+  engine_version: string;
+};
+
+export type Review = {
+  dims: Record<string, number>;
+  comment: string | null;
+};
+
+export type JobDetail = {
+  id: string;
+  status: string;
+  provider: string | null;
+  model: string | null;
+  prompt: string;
+  ratio: string;
+  duration: number;
+  resolution: string;
+  seed: number | null;
+  cost: number | null;
+  latency_ms: number | null;
+  error_code: string | null;
+  error_msg: string | null;
+  assets: Array<{
+    id: string;
+    kind: string;
+    url: string;
+    thumb_url: string | null;
+    width: number | null;
+    height: number | null;
+    duration_ms: number | null;
+    bit_rate: number | null;
+    bytes: number | null;
+    sha256: string | null;
+  }>;
+  inspection: Inspection | null;
+  review: Review | null;
 };
 
 export type BatchDetail = {

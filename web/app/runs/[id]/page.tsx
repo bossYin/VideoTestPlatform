@@ -6,10 +6,19 @@ import {
   api,
   ApiError,
   BatchDetail,
+  JobDetail,
   JobRow,
+  Review,
   formatMs,
   statusLabel,
 } from "../../../lib/api";
+
+const DIM_LABELS: Array<[string, string]> = [
+  ["quality", "画面质量"],
+  ["motion", "动作自然"],
+  ["consistency", "主体一致"],
+  ["usable", "可用性"],
+];
 
 type JobEvent = {
   job_id: string;
@@ -27,6 +36,17 @@ export default function RunPage() {
   const [error, setError] = useState("");
   const [connected, setConnected] = useState(false);
   const [now, setNow] = useState(Date.now());
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [jobDetail, setJobDetail] = useState<JobDetail | null>(null);
+  const [drawerError, setDrawerError] = useState("");
+  const [dims, setDims] = useState<Record<string, number>>({
+    quality: 3,
+    motion: 3,
+    consistency: 3,
+    usable: 3,
+  });
+  const [comment, setComment] = useState("");
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000);
@@ -103,6 +123,42 @@ export default function RunPage() {
 
     return () => source.close();
   }, [batchId, refresh]);
+
+  async function openJob(id: string) {
+    setOpenId(id);
+    setJobDetail(null);
+    setDrawerError("");
+    try {
+      const data = await api<JobDetail>("/api/jobs/" + id);
+      setJobDetail(data);
+      setDims(data.review?.dims || { quality: 3, motion: 3, consistency: 3, usable: 3 });
+      setComment(data.review?.comment || "");
+    } catch (err) {
+      setDrawerError(err instanceof ApiError ? err.message : "加载失败");
+    }
+  }
+
+  function closeDrawer() {
+    setOpenId(null);
+    setJobDetail(null);
+  }
+
+  async function saveReview() {
+    if (!openId) return;
+    setSaving(true);
+    setDrawerError("");
+    try {
+      const review = await api<Review>("/api/jobs/" + openId + "/review", {
+        method: "POST",
+        body: JSON.stringify({ dims, comment }),
+      });
+      setJobDetail((prev) => (prev ? { ...prev, review } : prev));
+    } catch (err) {
+      setDrawerError(err instanceof ApiError ? err.message : "保存失败");
+    } finally {
+      setSaving(false);
+    }
+  }
 
   const summary = detail?.summary || {};
   const total = Number(summary.total || 0);
@@ -183,7 +239,12 @@ export default function RunPage() {
 
       <div className="job-grid">
         {detail.jobs.map((job) => (
-          <div className="job-card" key={job.id}>
+          <div
+            className="job-card"
+            key={job.id}
+            style={{ cursor: "pointer" }}
+            onClick={() => openJob(job.id)}
+          >
             <div className="job-media">
               {job.video_url ? (
                 <video src={job.video_url} controls muted loop playsInline preload="metadata" />
@@ -212,6 +273,12 @@ export default function RunPage() {
               <div className="job-meta">
                 {job.ratio} · {job.duration}s · {job.resolution || "-"} · {phaseText(job)}
               </div>
+              {job.verdict ? (
+                <div className="job-meta">
+                  <span className={"level-dot dot-" + job.verdict} />
+                  检测 {job.verdict === "green" ? "绿" : job.verdict === "red" ? "红" : "黄"} · {job.score} 分
+                </div>
+              ) : null}
               {job.error_msg ? (
                 <div className="job-meta" style={{ color: "#b91c1c" }}>
                   {job.error_code}: {job.error_msg}
@@ -221,6 +288,137 @@ export default function RunPage() {
           </div>
         ))}
       </div>
+
+      {openId ? (
+        <>
+          <div className="drawer-mask" onClick={closeDrawer} />
+          <div className="drawer">
+            <div className="drawer-head">
+              <strong>任务详情</strong>
+              <button className="btn" onClick={closeDrawer}>
+                关闭
+              </button>
+            </div>
+
+            {drawerError ? <div className="alert alert-error">{drawerError}</div> : null}
+
+            {jobDetail ? (
+              <>
+                {jobDetail.assets
+                  .filter((asset) => asset.kind === "video")
+                  .map((asset) => (
+                    <video
+                      key={asset.id}
+                      src={asset.url}
+                      controls
+                      muted
+                      loop
+                      playsInline
+                      style={{ width: "100%", borderRadius: 10, background: "#000" }}
+                    />
+                  ))}
+
+                <div className="muted" style={{ margin: "10px 0 4px" }}>
+                  {jobDetail.provider} · {jobDetail.model} · {jobDetail.ratio} ·{" "}
+                  {jobDetail.duration}s · {jobDetail.resolution || "-"}
+                </div>
+                <div className="muted" style={{ marginBottom: 12 }}>
+                  {jobDetail.assets
+                    .filter((asset) => asset.kind === "video")
+                    .map((asset) => (
+                      <span key={asset.id}>
+                        {asset.width}x{asset.height} · {asset.bit_rate} bps · {asset.bytes} 字节
+                      </span>
+                    ))}
+                </div>
+
+                <div className="section-title">检测结果</div>
+                {jobDetail.inspection ? (
+                  <div>
+                    <span
+                      className={
+                        "badge " +
+                        (jobDetail.inspection.verdict === "green"
+                          ? "badge-ok"
+                          : jobDetail.inspection.verdict === "red"
+                          ? "badge-bad"
+                          : "badge-running")
+                      }
+                    >
+                      {jobDetail.inspection.verdict === "green"
+                        ? "绿"
+                        : jobDetail.inspection.verdict === "red"
+                        ? "红"
+                        : "黄"}{" "}
+                      · {jobDetail.inspection.score} 分
+                    </span>
+                    {jobDetail.inspection.checks.map((check) => (
+                      <div className="check-row" key={check.key}>
+                        <div className="check-title">
+                          <span>
+                            <span className={"level-dot dot-" + check.level} />
+                            {check.title}
+                          </span>
+                          <span className="muted">{check.level}</span>
+                        </div>
+                        <div className="muted" style={{ marginTop: 3 }}>
+                          {check.detail}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="muted">还没有检测结果</p>
+                )}
+
+                <div className="section-title" style={{ marginTop: 18 }}>
+                  人工评分
+                </div>
+                {DIM_LABELS.map(([key, label]) => (
+                  <div
+                    key={key}
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      marginBottom: 8,
+                    }}
+                  >
+                    <span style={{ fontSize: 13 }}>{label}</span>
+                    <span className="stars">
+                      {[1, 2, 3, 4, 5].map((value) => (
+                        <button
+                          key={value}
+                          className={"star" + (dims[key] === value ? " active" : "")}
+                          onClick={() => setDims({ ...dims, [key]: value })}
+                        >
+                          {value}
+                        </button>
+                      ))}
+                    </span>
+                  </div>
+                ))}
+                <textarea
+                  value={comment}
+                  onChange={(event) => setComment(event.target.value)}
+                  placeholder="备注，例如第 2 秒手部轻微形变"
+                  style={{ minHeight: 64 }}
+                />
+                <button
+                  className="btn btn-primary"
+                  style={{ marginTop: 10, width: "100%" }}
+                  disabled={saving}
+                  onClick={saveReview}
+                >
+                  {saving ? "保存中…" : "保存评分"}
+                </button>
+              </>
+            ) : (
+              <p className="muted">加载中…</p>
+            )}
+          </div>
+        </>
+      ) : null}
     </div>
   );
 }

@@ -33,6 +33,16 @@ if _is_sqlite:
 async def init_db() -> None:
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+        if _is_sqlite:
+            rows = (await conn.exec_driver_sql("PRAGMA table_info(assets)")).fetchall()
+            columns = {row[1] for row in rows}
+            if "phash" not in columns:
+                await conn.exec_driver_sql(
+                    "ALTER TABLE assets ADD COLUMN phash VARCHAR(32)"
+                )
+                await conn.exec_driver_sql(
+                    "CREATE INDEX IF NOT EXISTS ix_assets_phash ON assets (phash)"
+                )
 
 
 async def get_session() -> AsyncIterator[AsyncSession]:

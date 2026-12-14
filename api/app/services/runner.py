@@ -14,6 +14,7 @@ from ..adapters.registry import build_adapter
 from ..core.config import settings
 from ..core.crypto import decrypt
 from ..core.db import SessionLocal
+from ..inspector.pipeline import run_inspection
 from ..models.orm import Batch, Job, Provider, ProviderModel
 from .downloader import fetch_asset
 
@@ -294,6 +295,11 @@ async def run_job(claim: Claim, http: httpx.AsyncClient, sem: asyncio.Semaphore)
                             False,
                         )
                         return
+
+                    try:
+                        await run_inspection(session, job, asset)
+                    except Exception as exc:  # noqa: BLE001
+                        log(f"{job.id} 检测失败：{type(exc).__name__}: {exc}")
 
                     job.status = "succeeded"
                     job.finished_at = utcnow()

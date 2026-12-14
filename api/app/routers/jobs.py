@@ -7,11 +7,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..core.db import get_session
 from ..core.errors import AppError
+from ..core.security import new_id
 from ..deps import get_current_user
-from ..models.orm import Asset, Job, Provider, ProviderModel, User
+from ..inspector.pipeline import run_inspection
+from ..models.orm import Asset, Inspection, Job, Provider, ProviderModel, Review, User
+from ..schemas.jobs import ReviewIn
 from ..services.downloader import fetch_asset
 
 router = APIRouter()
+
+DIMENSIONS = ("quality", "motion", "consistency", "usable")
 
 
 def _asset_out(asset: Asset) -> dict:
@@ -28,13 +33,31 @@ def _asset_out(asset: Asset) -> dict:
         "bit_rate": asset.bit_rate,
         "bytes": asset.bytes,
         "sha256": asset.sha256,
+        "phash": asset.phash,
     }
+
+
+def _inspection_out(inspection: Inspection | None) -> dict | None:
+    if inspection is None:
+        return None
+    return {
+        "verdict": inspection.verdict,
+        "score": inspection.score,
+        "checks": inspection.checks_json,
+        "engine_version": inspection.engine_version,
+    }
+
+
+def _review_out(review: Review | None) -> dict | None:
+    if review is None:
+        return None
+    return {"dims": review.dims_json, "comment": review.comment}
 
 
 @router.get("/{job_id}")
 async def get_job(
     job_id: str,
-    _user: User = Depends(get_current_user),
+    user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ) -> dict:
     job = await session.get(Job, job_id)
@@ -48,6 +71,12 @@ async def get_job(
             select(Asset).where(Asset.job_id == job_id).order_by(Asset.kind)
         )
     ).all()
+    inspection = await session.scalar(
+        select(Inspection).where(Inspection.job_id == job_id)
+    )
+    review = await session.scalar(
+        select(Review).where(Review.job_id == job_id, Review.user_id == user.id)
+    )
 
     return {
         "id": job.id,
@@ -66,7 +95,9 @@ async def get_job(
         "error_code": job.error_code,
         "error_msg": job.error_msg,
         "provider_task_id": job.provider_task_id,
-        "assets": [_asset_out(a) for a in assets],
+        "assets": [_asset_out(asset) for asset in assets],
+        "inspection": _inspection_out(inspection),
+        "review": _review_out(review),
     }
 
 
@@ -92,3 +123,68 @@ async def fetch_job_asset(
         raise AppError("ASSET_DOWNLOAD_FAILED", str(exc) or type(exc).__name__, 502) from exc
 
     return _asset_out(asset)
+
+
+@router.post("/{job_id}/inspect")
+async def inspect_job(
+    job_id: str,
+    _user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> dict:
+    job = await session.get(Job, job_id)
+    if job is None:
+        raise AppError("NOT_FOUND", "任务不存在", 404)
+
+    asset = await session.scalar(
+        select(Asset)
+        .where(Asset.job_id == job_id, Asset.kind == "video")
+        .order_by(Asset.created_at.desc())
+        .limit(1)
+    )
+    if asset is None:
+        raise AppError("VALIDATION_ERROR", "该任务还没有视频文件", 422)
+
+    try:
+        inspection = await run_inspection(session, job, asset)
+    except Exception as exc:  # noqa: BLE001
+        raise AppError("INSPECTION_FAILED", str(exc) or type(exc).__name__, 500) from exc
+    return _inspection_out(inspection) or {}
+
+
+@router.post("/{job_id}/review")
+async def review_job(
+    job_id: str,
+    payload: ReviewIn,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> dict:
+    job = await session.get(Job, job_id)
+    if job is None:
+        raise AppError("NOT_FOUND", "任务不存在", 404)
+
+    dims: dict[str, int] = {}
+    for key in DIMENSIONS:
+        value = payload.dims.get(key)
+        if not isinstance(value, int) or value < 1 or value > 5:
+            raise AppError("VALIDATION_ERROR", f"{key} 必须是 1 到 5 的整数", 422)
+        dims[key] = value
+
+    review = await session.scalar(
+        select(Review).where(Review.job_id == job_id, Review.user_id == user.id)
+    )
+    if review is None:
+        review = Review(
+            id=new_id("r"),
+            job_id=job_id,
+            user_id=user.id,
+            dims_json=dims,
+            comment=payload.comment,
+        )
+        session.add(review)
+    else:
+        review.dims_json = dims
+        review.comment = payload.comment
+
+    await session.commit()
+    await session.refresh(review)
+    return _review_out(review) or {}

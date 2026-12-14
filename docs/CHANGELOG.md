@@ -4,6 +4,52 @@
 
 ---
 
+## 2026-12-14 · S9 检测引擎与人工评分
+
+**状态**：完成
+
+**改动文件**
+
+- api/app/inspector/pipeline.py（新增）
+- api/app/inspector/templates/（目录，放入 PNG 即启用水印模板）
+- api/app/models/orm.py（Asset.phash）
+- api/app/core/db.py（SQLite 启动时自动补 phash 列）
+- api/app/services/runner.py（下载后自动检测）
+- api/app/routers/jobs.py（详情带检测与评分，新增 inspect / review）
+- api/app/routers/batches.py（任务带 verdict 与 score）
+- api/app/schemas/jobs.py
+- web/lib/api.ts
+- web/app/runs/[id]/page.tsx（检测抽屉与评分表单）
+- web/app/globals.css
+
+**做了什么**
+
+- 9 项检测：时长、分辨率、码率基线、SHA256 复用、pHash 画面复用、5s 循环拼接、水印模板、响应字段、耗时异常。
+- 阈值集中配置；任一 fail 判红，有 warn 判黄，否则绿；分数 100 - 40×fail - 15×warn。
+- 下载完成后自动检测；也可 POST /api/jobs/{id}/inspect 重跑。
+- 人工评分四维：画面质量、动作自然、主体一致、可用性，按用户 upsert。
+- 任务墙卡片显示红黄绿圆点与分数，点击打开右侧抽屉：播放器、元数据、9 项检测、评分表单。
+
+**验证（真实回显）**
+
+- inspect j_1a2739 -> 9 项，red，20 分。
+- 文件复用 fail：与 j_s5test 相同（S5 回放测试用的是同一文件，属于预期命中）。
+- 画面复用 fail：pHash 距离 0。
+- 水印项 pass：未配置模板，跳过；放入 PNG 后自动启用。
+- 评分保存 -> {"quality":4,"motion":3,"consistency":4,"usable":4}。
+- 任务详情返回 inspection 与 review；批次详情返回 verdict/score。
+- npm run build 成功，8 个路由；任务墙页面 200。
+
+**说明**
+
+- 水印模板目录当前为空，检测会跳过；OCR 未接入，下一步可补。
+- 码率与耗时基线要求 ≥3 条历史，当前样本不足，只记录不判定。
+- 两条 S5 测试数据是同一视频，所以互相判重复，这是检测生效，不是误报。
+
+**下一步**：S10 榜单、导出、部署
+
+---
+
 ## 2026-12-14 · 全局导航与批次列表
 
 **状态**：完成

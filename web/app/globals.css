@@ -88,3 +88,14 @@ input:focus, textarea:focus, select:focus { outline: 2px solid #bfdbfe; border-c
   .two-col { grid-template-columns: 1fr; }
   .grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+.compare-grid { display: grid; gap: 10px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.compare-grid[data-count="3"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.compare-grid[data-count="4"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.compare-cell { background: #000; border-radius: 10px; overflow: hidden; position: relative; aspect-ratio: 16 / 9; }
+.compare-cell video { width: 100%; height: 100%; object-fit: contain; display: block; transition: transform .2s ease; }
+.compare-label { position: absolute; left: 8px; top: 8px; background: rgba(0,0,0,.62); color: #fff; font-size: 12px; padding: 2px 8px; border-radius: 999px; }
+.compare-controls { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.compare-controls input[type="range"] { flex: 1; min-width: 220px; }
+.meta-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.meta-table th, .meta-table td { border-bottom: 1px solid #eef0f2; padding: 8px; text-align: left; white-space: nowrap; }
+.meta-table th { color: #6b7280; font-weight: 600; }

@@ -128,6 +128,13 @@ export default function RunPage() {
           <button
             className="btn"
             style={{ marginLeft: 12 }}
+            onClick={() => router.push("/compare?batch=" + batchId)}
+          >
+            对比
+          </button>
+          <button
+            className="btn"
+            style={{ marginLeft: 8 }}
             onClick={() => router.push("/workbench")}
           >
             新建测试

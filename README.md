@@ -1,46 +1,116 @@
 # 视频生成测试平台（VTP）
 
-给投放部使用的三方视频生成中转评测平台：一次填写，矩阵化分发到多家中转，自动落盘、并排对比、给出硬指标证据，最后沉淀成平台榜单。
+给投放部使用的多平台视频生成评测工具：一次填写，按「平台 × 模型 × 条数」批量提交，自动落盘、实时进度、并排对比，并对结果做规格与水印取证，最后沉淀成可比较的历史数据。
 
-## 文档索引
+## 已实现功能
 
-| 编号 | 文档 | 内容 |
-|---|---|---|
-| 01 | [需求与范围](docs/01-需求与范围.md) | 问题、角色、用例、v1 边界、成功判据 |
-| 02 | [架构设计](docs/02-架构设计.md) | 组件、技术栈、ADR、时序、并发、目录 |
-| 03 | [数据库设计](docs/03-数据库设计.md) | 完整 DDL、索引、迁移策略 |
-| 04 | [API 契约](docs/04-API契约.md) | 全部接口、请求响应样例、错误码 |
-| 05 | [适配器规范与百度接入](docs/05-适配器规范与百度接入.md) | ProviderAdapter 接口、百度待填字段、新平台 SOP |
-| 06 | [检测引擎](docs/06-检测引擎.md) | 检测项、算法、阈值、输出格式、验收 |
-| 07 | [前端交互规格](docs/07-前端交互规格.md) | 页面、组件、交互、SSE、播放器同步 |
-| 08 | [部署与运维](docs/08-部署与运维.md) | 本地启动、服务器部署、备份、清理 |
-| 09 | [排期与验收](docs/09-排期与验收.md) | 逐日排期、验收清单、风险 |
+- 账号体系：登录、角色（admin / member）、管理员建号、首登强制改密、失败锁定
+- 平台管理：多平台接入、API Key 加密存储、连通性测试
+- 模型管理：别名、上游模型名、单价、比例/时长/分辨率能力
+- 批量任务：参数校验、去重、成本与耗时预估
+- 调度：数据库队列、平台级并发、轮询退避、崩溃恢复、失败重试
+- 落盘：流式下载、SHA256、ffprobe 元数据、封面抽帧、Range 播放
+- 任务墙：SSE 实时进度、阶段耗时、失败原因
+- 对比视图：2 到 4 路同步播放、逐帧、0.25x 慢放、2 倍放大、元数据表
+- 检测：时长、分辨率、码率基线、文件复用、画面复用、循环拼接、水印模板、响应字段、耗时异常
+- 人工评分：画面质量 / 动作自然 / 主体一致 / 可用性
+- 历史批次：按批次查看任务墙与对比
 
 ## 技术栈
 
-- 前端：Next.js 15 + React 19 + TypeScript + Tailwind + shadcn/ui
-- 后端：Python 3.13 + FastAPI + SQLAlchemy 2 + Alembic
-- 数据库：SQLite（WAL），预留 PostgreSQL
-- 队列：数据库队列（v1 不引入 Redis）
-- 媒体：ffmpeg / ffprobe 9.0.1（已安装）
-- 检测：OpenCV + NumPy + Pillow，OCR 可选 RapidOCR
+| 层 | 选型 |
+|---|---|
+| 前端 | Next.js 15.5 + React 19 + TypeScript，纯 CSS |
+| 后端 | Python 3.13 + FastAPI + SQLAlchemy 2（async） |
+| 数据库 | SQLite（WAL），预留 PostgreSQL |
+| 队列 | 数据库队列，单 worker，不依赖 Redis |
+| 媒体 | ffmpeg / ffprobe |
+| 检测 | OpenCV + NumPy |
+| 鉴权 | argon2id + JWT（HttpOnly Cookie） |
 
-## 仓库结构（目标）
+## 快速开始
 
-```
-VideoTestPlatform/
-├─ api/              FastAPI 服务 + worker
-├─ web/              Next.js 前端
-├─ data/             视频、封面、probe.json
-├─ docs/             本文档集
-├─ app.db            SQLite
-├─ .env
-└─ dev.ps1           一键启动
-```
+前置：Python 3.13、Node 22、ffmpeg / ffprobe 在 PATH。
 
-## 当前状态
+### 1. 后端依赖
 
-- 架构与接口已定稿（本文档集）
-- 百度 VOD 适配器已实测跑通：提交、轮询、下载、ffprobe（2026-12-14）
-- 冒烟脚本 scripts/baidu_smoke.py 可直接复跑
-- 下一步：FastAPI 骨架（D1–D3），先做登录、平台管理、批次展开
+    python -m pip install --target .deps -r api\requirements.txt
+    $env:PYTHONPATH = "$PWD\.deps;$PWD\api"
+
+本机 Python 安装未包含 venv 模块，所以依赖装在 .deps。标准环境也可以用 python -m venv .venv。
+
+### 2. 启动 API
+
+    .\run-api.ps1
+
+默认 http://127.0.0.1:8000 ，首次启动自动建表并创建 admin，密码打印在控制台；也可以在 .env 里设置 ADMIN_INIT_PASSWORD。
+
+### 3. 启动 worker
+
+    $env:PYTHONPATH = "$PWD\.deps;$PWD\api"
+    python -m app.worker
+
+### 4. 启动前端
+
+    cd web
+    npm install
+    npm run dev
+
+打开 http://localhost:3000 。
+
+## 配置
+
+复制 .env.example 为 .env：
+
+| 键 | 说明 |
+|---|---|
+| APP_SECRET | JWT 与密钥加密的主密钥，生产必须替换 |
+| DATABASE_URL | 默认 SQLite，可换 PostgreSQL |
+| DATA_DIR | 视频与封面目录 |
+| ADMIN_INIT_PASSWORD | 首次启动的 admin 密码，留空则随机 |
+| BAIDU_VOD_BASE_URL / BAIDU_VOD_TOKEN | 百度 VOD 接入信息 |
+
+平台密钥在数据库中用 Fernet 加密，接口只返回尾号。
+
+## 目录
+
+    api/app/
+    ├─ adapters/     平台协议适配（百度 VOD）
+    ├─ core/         配置、数据库、鉴权、加密
+    ├─ inspector/    检测流水线与水印模板目录
+    ├─ models/       ORM 表结构
+    ├─ routers/      auth / users / providers / batches / jobs / assets / events
+    ├─ services/     批次展开、调度、下载、媒体处理
+    └─ worker.py     队列消费入口
+
+    web/
+    ├─ app/          workbench / runs / compare / login
+    ├─ components/   顶部导航
+    └─ lib/          API 客户端与类型
+
+    docs/            设计、接口、开发步骤、CHANGELOG
+    scripts/         百度接口冒烟测试
+
+## 文档
+
+- [需求与范围](docs/01-需求与范围.md)
+- [架构设计](docs/02-架构设计.md)
+- [数据库设计](docs/03-数据库设计.md)
+- [API 契约](docs/04-API契约.md)
+- [适配器规范与百度接入](docs/05-适配器规范与百度接入.md)
+- [检测引擎](docs/06-检测引擎.md)
+- [前端交互规格](docs/07-前端交互规格.md)
+- [部署与运维](docs/08-部署与运维.md)
+- [排期与验收](docs/09-排期与验收.md)
+- [开发步骤](docs/10-开发步骤.md)
+- [开发日志](docs/CHANGELOG.md)
+
+## 当前进度
+
+已完成 S1 到 S9。待做 S10：平台榜单、Excel 导出、部署收尾。
+
+## 注意
+
+- app.db、data/、.env、.deps/、web/node_modules 均不入库。
+- 上游视频 URL 通常 24 小时过期，平台在任务成功时立即下载落盘。
+- Seedance 生成耗时波动较大，实测 2.5 到 20 分钟，取决于上游排队。

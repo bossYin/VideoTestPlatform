@@ -4,6 +4,53 @@
 
 ---
 
+## 2026-12-14 · 平台配置化、参考素材、反掺水检测、调度修正
+
+**状态**：完成
+
+**改动文件**
+
+- api/app/adapters/ark.py（新增，方舟兼容通用适配器）、baidu.py（改为其子类）、base.py、registry.py
+- api/app/services/provider_config.py、services/references.py、routers/references.py（新增）
+- api/app/models/orm.py（canonical_model、refs_json、generated_at、ref_files 表）、core/db.py（自动补列）
+- api/app/schemas/providers.py、schemas/batches.py、routers/providers.py、routers/batches.py、routers/jobs.py
+- api/app/services/runner.py、worker.py、batch_service.py、downloader.py、inspector/pipeline.py
+- web/app/settings/page.tsx、web/components/settings/*（新增）
+- web/app/workbench/page.tsx、runs/[id]/page.tsx、login/page.tsx、components/top-nav.tsx、lib/api.ts、globals.css、next.config.mjs
+- .env.example、README.md
+
+**做了什么**
+
+- 平台配置化：新增「方舟兼容（通用）」协议，接口路径、鉴权头、密钥前缀、参考素材能力、提示语都可在设置页配置；新接一家方舟兼容中转不用写代码。新建平台默认超时 1000 秒。
+- 设置页：中转平台（增改、测试连通、启停）、模型（含标准模型名、能力）、账号（建号、重置密码、改角色、停用）、我的密码。首次登录跳转改密。
+- 参考素材：上传 jpg/png/webp/mp4/mov 或粘贴链接；图片可选参考图/首帧/尾帧，视频为参考视频。图片以 data URL 提交；上传的视频需配置 PUBLIC_BASE_URL，上游通过签名链接拉取。百度协议默认不支持，工作台自动取消勾选并提示。
+- 反掺水检测：新增「计费核对」（上游 token 用量 vs 宽×高×帧率×时长÷1024）和「规格一致性」（上游声称的分辨率/帧率/时长 vs 实际文件、低帧率告警）。文件/画面复用在「同提示词同种子」时降为黄灯并提示可能同一上游。
+- 修复：分辨率检测只比高度，竖屏 9:16 会被误判红灯，改为比短边。
+- 修复：latency_ms 原来在检测完成后才写，导致耗时异常检测永远跳过；现在只算到上游报告完成（generated_at），不含下载和检测。P50 预估改用 latency_ms。
+- 工作台：各平台使用同一随机种子（默认开），每轮重复种子 +1；模型卡片显示所属平台。
+- 调度：某平台已占满并发时 worker 跳过它领取其他平台任务；ffprobe、封面抽帧、OpenCV 检测移到线程，不再卡住其他任务的轮询。
+- 取消批次 POST /api/batches/{id}/cancel、重试任务 POST /api/jobs/{id}/retry，任务墙有对应按钮；轮询中被取消不会再被覆盖回 running。
+
+**验证（真实回显）**
+
+- 在数据库副本上跑 API（8010 端口）：创建方舟平台默认 timeout_s=1000；自定义路径与 X-Api-Key 头生效；百度路径固定。
+- 百度 + 参考图 → 422「平台 百度VOD 不支持参考图」；上传视频未配公网地址 → 422；首帧与参考图混用 → 422；方舟平台 + 首帧图 → 201。
+- 取消批次 → cancelled_jobs=1，批次 cancelled；重试 → pending。
+- 真实 Seedance 视频重新检测：计费核对 108900 token / 实际约 109900，比值 0.99，通过；规格一致性通过；耗时异常检测恢复生效。
+- claim_one 对已满平台返回 None，其他情况正常领取。
+- npm run build 成功，9 个路由；浏览器里设置页、工作台参考素材与百度自动取消、任务墙重试按钮均正常。
+
+**说明**
+
+- 方舟参考素材的 role 字段（first_frame / last_frame / reference_image / reference_video）按方舟 Seedance 文档格式实现，具体中转是否支持需要用真实密钥各测一条。
+- 计费核对的公式用现有 3 条 Seedance 2.0 Fast 720p 数据验证过，其他模型/分辨率如果系统性偏离，需要调整阈值。
+- 现有百度平台的超时仍是 1800 秒，没有改动；1000 秒只是新建平台的默认值。
+- app.db 里的测试数据（j_sse、j_s5test 等）尚未清理。
+
+**下一步**：S10 榜单（按标准模型跨平台聚合）、Excel 导出、部署
+
+---
+
 ## 2026-12-14 · 分辨率/时长选项与返回按钮
 
 **状态**：完成

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   api,
@@ -8,7 +8,23 @@ import {
   formatMs,
   ModelInfo,
   Provider,
+  REF_ROLE_LABELS,
+  RefFile,
+  upload,
 } from "../../lib/api";
+
+type RefItem = {
+  key: string;
+  kind: "image" | "video";
+  role: string;
+  name: string;
+  ref_id?: string;
+  url?: string;
+  preview: string;
+  needsPublic?: boolean;
+};
+
+const IMAGE_ROLES = ["reference_image", "first_frame", "last_frame"];
 
 function intersectStrings(lists: string[][]): string[] {
   if (lists.length === 0) return [];
@@ -31,6 +47,12 @@ export default function WorkbenchPage() {
   const [duration, setDuration] = useState(5);
   const [resolution, setResolution] = useState("720p");
   const [count, setCount] = useState(1);
+  const [refs, setRefs] = useState<RefItem[]>([]);
+  const [uploading, setUploading] = useState(false);
+  const [linkUrl, setLinkUrl] = useState("");
+  const [linkKind, setLinkKind] = useState<"image" | "video">("image");
+  const [sameSeed, setSameSeed] = useState(true);
+  const fileInput = useRef<HTMLInputElement>(null);
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -64,6 +86,86 @@ export default function WorkbenchPage() {
   }, [router]);
 
   const allModels = useMemo(() => Object.values(models).flat(), [models]);
+
+  const needImage = refs.some((item) => item.kind === "image");
+  const needVideo = refs.some((item) => item.kind === "video");
+
+  function unsupportedReason(provider: Provider): string {
+    if (needImage && !provider.supports_image_ref) return "不支持参考图";
+    if (needVideo && !provider.supports_video_ref) return "不支持参考视频";
+    return "";
+  }
+
+  // 加了参考素材后，自动取消不支持的平台
+  useEffect(() => {
+    const blocked = providers.filter((p) => unsupportedReason(p)).map((p) => p.id);
+    if (blocked.length === 0) return;
+    setSelectedProviders((prev) => prev.filter((id) => !blocked.includes(id)));
+    setSelectedModels((prev) =>
+      prev.filter((id) => {
+        const model = allModels.find((m) => m.id === id);
+        return model ? !blocked.includes(model.provider_id) : false;
+      })
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [needImage, needVideo, providers, allModels]);
+
+  async function onFiles(files: FileList | null) {
+    if (!files || files.length === 0) return;
+    setUploading(true);
+    setError("");
+    try {
+      for (const file of Array.from(files)) {
+        const ref = await upload<RefFile>("/api/references", file);
+        setRefs((prev) => [
+          ...prev,
+          {
+            key: ref.id,
+            kind: ref.kind,
+            role: ref.kind === "image" ? "reference_image" : "reference_video",
+            name: ref.filename,
+            ref_id: ref.id,
+            preview: ref.url,
+            needsPublic: ref.kind === "video" && !ref.public,
+          },
+        ]);
+      }
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "上传失败");
+    } finally {
+      setUploading(false);
+      if (fileInput.current) fileInput.current.value = "";
+    }
+  }
+
+  function addLink() {
+    const url = linkUrl.trim();
+    if (!/^https?:\/\//.test(url)) {
+      setError("链接要以 http:// 或 https:// 开头");
+      return;
+    }
+    setError("");
+    setRefs((prev) => [
+      ...prev,
+      {
+        key: "u" + Date.now(),
+        kind: linkKind,
+        role: linkKind === "image" ? "reference_image" : "reference_video",
+        name: url.split("/").pop() || url,
+        url,
+        preview: url,
+      },
+    ]);
+    setLinkUrl("");
+  }
+
+  function setRole(key: string, role: string) {
+    setRefs((prev) => prev.map((item) => (item.key === key ? { ...item, role } : item)));
+  }
+
+  function removeRef(key: string) {
+    setRefs((prev) => prev.filter((item) => item.key !== key));
+  }
 
   const chosen = useMemo(
     () => allModels.filter((item) => selectedModels.includes(item.id)),
@@ -128,6 +230,8 @@ export default function WorkbenchPage() {
   }, [providers, selectedProviders, chosen, count]);
 
   function toggleProvider(id: number) {
+    const provider = providers.find((item) => item.id === id);
+    if (provider && unsupportedReason(provider)) return;
     const on = selectedProviders.includes(id);
     if (on) {
       setSelectedProviders((prev) => prev.filter((value) => value !== id));
@@ -181,6 +285,12 @@ export default function WorkbenchPage() {
           duration,
           resolution,
           count,
+          seed: sameSeed ? Math.floor(Math.random() * 2_000_000_000) : null,
+          references: refs.map((item) =>
+            item.ref_id
+              ? { ref_id: item.ref_id, role: item.role }
+              : { url: item.url, kind: item.kind, role: item.role }
+          ),
         }),
       });
       router.push("/runs/" + result.batch_id);
@@ -213,17 +323,39 @@ export default function WorkbenchPage() {
           <div className="card">
             <h2 className="section-title">平台</h2>
             <div className="grid grid-3">
-              {providers.map((item) => (
-                <div
-                  key={item.id}
-                  className={"chip" + (selectedProviders.includes(item.id) ? " active" : "")}
-                  onClick={() => toggleProvider(item.id)}
-                  style={{ justifyContent: "space-between", padding: "10px 14px" }}
-                >
-                  <span>{item.name}</span>
-                  <span className="muted">{item.model_count} 个模型</span>
-                </div>
-              ))}
+              {providers.map((item) => {
+                const reason = unsupportedReason(item);
+                return (
+                  <div
+                    key={item.id}
+                    className={
+                      "chip" +
+                      (selectedProviders.includes(item.id) ? " active" : "") +
+                      (reason ? " disabled" : "")
+                    }
+                    onClick={() => toggleProvider(item.id)}
+                    title={item.notice || undefined}
+                    style={{
+                      justifyContent: "space-between",
+                      padding: "10px 14px",
+                      borderRadius: 12,
+                      alignItems: "flex-start",
+                    }}
+                  >
+                    <span>
+                      {item.name}
+                      {reason ? (
+                        <span className="chip-note">{reason}，已自动取消</span>
+                      ) : item.notice ? (
+                        <span className="chip-note">{item.notice}</span>
+                      ) : null}
+                    </span>
+                    <span className="muted" style={{ whiteSpace: "nowrap", marginLeft: 8 }}>
+                      {item.model_count} 个模型
+                    </span>
+                  </div>
+                );
+              })}
               {providers.length === 0 ? (
                 <p className="muted">还没有可用平台，请先在设置中添加。</p>
               ) : null}
@@ -243,8 +375,13 @@ export default function WorkbenchPage() {
                       onClick={() => toggleModel(model.id)}
                       style={{ justifyContent: "space-between", padding: "10px 14px" }}
                     >
-                      <span>{model.alias}</span>
-                      <span className="muted">¥{model.price_per_run}</span>
+                      <span>
+                        {model.alias}
+                        <span className="muted"> · {provider.name}</span>
+                      </span>
+                      <span className="muted" style={{ whiteSpace: "nowrap", marginLeft: 8 }}>
+                        ¥{model.price_per_run}
+                      </span>
                     </div>
                   ))
                 )}
@@ -261,6 +398,88 @@ export default function WorkbenchPage() {
             />
             <div className="muted" style={{ marginTop: 6 }}>
               {prompt.length} / 2000
+            </div>
+
+            <div className="field" style={{ marginTop: 16 }}>
+              <label>参考素材（可选）</label>
+              <div className="muted" style={{ marginBottom: 8 }}>
+                模仿爆款时可以上传参考图 / 首帧图 / 参考视频。不支持的平台会自动取消勾选。
+              </div>
+              <div className="row-actions" style={{ alignItems: "center" }}>
+                <input
+                  ref={fileInput}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime"
+                  multiple
+                  style={{ display: "none" }}
+                  onChange={(e) => onFiles(e.target.files)}
+                />
+                <button className="btn" disabled={uploading} onClick={() => fileInput.current?.click()}>
+                  {uploading ? "上传中…" : "上传图片 / 视频"}
+                </button>
+                <span className="muted">或粘贴链接</span>
+                <select
+                  value={linkKind}
+                  onChange={(e) => setLinkKind(e.target.value as "image" | "video")}
+                  style={{ width: 90 }}
+                >
+                  <option value="image">图片</option>
+                  <option value="video">视频</option>
+                </select>
+                <input
+                  type="url"
+                  value={linkUrl}
+                  onChange={(e) => setLinkUrl(e.target.value)}
+                  placeholder="https://..."
+                  style={{ flex: 1, minWidth: 180 }}
+                />
+                <button className="btn" onClick={addLink} disabled={!linkUrl.trim()}>
+                  添加
+                </button>
+              </div>
+              {refs.length ? (
+                <div className="ref-list">
+                  {refs.map((item) => (
+                    <div className="ref-item" key={item.key}>
+                      {item.kind === "image" ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={item.preview} alt={item.name} />
+                      ) : (
+                        <video src={item.preview} muted playsInline preload="metadata" />
+                      )}
+                      <div className="ref-body">
+                        <span title={item.name} style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                          {item.name}
+                        </span>
+                        {item.kind === "image" ? (
+                          <select value={item.role} onChange={(e) => setRole(item.key, e.target.value)}>
+                            {IMAGE_ROLES.map((role) => (
+                              <option key={role} value={role}>
+                                {REF_ROLE_LABELS[role]}
+                              </option>
+                            ))}
+                          </select>
+                        ) : (
+                          <span className="muted">{REF_ROLE_LABELS[item.role]}</span>
+                        )}
+                        {item.needsPublic ? (
+                          <span className="chip-note">上传的视频需管理员配置公网地址，建议改用链接</span>
+                        ) : null}
+                        <span
+                          className="muted"
+                          style={{ cursor: "pointer", color: "#b91c1c" }}
+                          onClick={() => removeRef(item.key)}
+                        >
+                          移除
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+              {refs.some((item) => item.role === "first_frame" || item.role === "last_frame") ? (
+                <div className="notice">首帧 / 尾帧模式下不能再加参考图或参考视频。</div>
+              ) : null}
             </div>
 
             <div className="grid grid-3" style={{ marginTop: 16 }}>
@@ -322,6 +541,16 @@ export default function WorkbenchPage() {
                 ))}
               </div>
             </div>
+
+            <div className="field" style={{ marginTop: 16, marginBottom: 0 }}>
+              <label className="checkbox" style={{ fontWeight: 400 }}>
+                <input type="checkbox" checked={sameSeed} onChange={(e) => setSameSeed(e.target.checked)} />
+                各平台使用相同的随机种子（推荐）
+              </label>
+              <div className="hint">
+                同样的提示词和种子，走同一个官方模型的渠道出来的画面通常很接近；某家明显不同，就要留意是否换了模型。
+              </div>
+            </div>
           </div>
         </div>
 
@@ -337,7 +566,9 @@ export default function WorkbenchPage() {
               <strong>{formatMs(estimate.seconds * 1000)}</strong>
             </div>
             <p className="muted" style={{ marginTop: 2, marginBottom: 8 }}>
-              {estimate.history
+              {jobCount === 0
+                ? "先选模型"
+                : estimate.history
                 ? "基于 " + estimate.samples + " 条历史 P50"
                 : "历史样本不足，按 5 分钟/波估算"}
             </p>

@@ -3,13 +3,22 @@ from __future__ import annotations
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..core.db import get_session
 from ..core.errors import AppError
 from ..deps import get_current_user
-from ..models.orm import Asset, Batch, Inspection, Job, Provider, ProviderModel, User
+from ..models.orm import (
+    Asset,
+    AuditLog,
+    Batch,
+    Inspection,
+    Job,
+    Provider,
+    ProviderModel,
+    User,
+)
 from ..schemas.batches import BatchCreate
 from ..services.batch_service import create_batch
 
@@ -81,6 +90,41 @@ async def list_batches(
     }
 
 
+@router.post("/{batch_id}/cancel")
+async def cancel_batch(
+    batch_id: str,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> dict:
+    """取消批次：未完成的任务全部标为已取消，worker 不再提交或轮询它们。
+
+    已提交到上游的任务上游可能仍会继续生成并计费，这里无法撤回。
+    """
+    batch = await session.get(Batch, batch_id)
+    if batch is None:
+        raise AppError("NOT_FOUND", "批次不存在", 404)
+    now = datetime.now(timezone.utc)
+    result = await session.execute(
+        update(Job)
+        .where(
+            Job.batch_id == batch_id,
+            Job.status.in_(["pending", "queued", "submitted", "running", "downloading"]),
+        )
+        .values(status="cancelled", finished_at=now, updated_at=now)
+    )
+    batch.status = "cancelled"
+    session.add(
+        AuditLog(
+            user_id=user.id,
+            action="cancel_batch",
+            target=batch_id,
+            detail_json={"cancelled_jobs": int(result.rowcount or 0)},
+        )
+    )
+    await session.commit()
+    return {"batch_id": batch_id, "cancelled_jobs": int(result.rowcount or 0)}
+
+
 @router.get("/{batch_id}")
 async def get_batch(
     batch_id: str,
@@ -147,6 +191,7 @@ async def get_batch(
             "duration": job.duration,
             "resolution": job.resolution,
             "seed": job.seed,
+            "has_refs": bool(job.refs_json),
             "cost": job.cost,
             "latency_ms": job.latency_ms,
             "submitted_at": _iso(job.submitted_at) if job.submitted_at else None,

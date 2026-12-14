@@ -5,14 +5,21 @@ from fastapi import APIRouter, Depends
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..adapters.base import ProviderConfig, ProviderError
-from ..adapters.registry import build_adapter
+from ..adapters.base import ProviderError
+from ..adapters.registry import PROTOCOLS, build_adapter, capabilities, protocol_info
 from ..core.crypto import decrypt, encrypt, mask
 from ..core.db import get_session
 from ..core.errors import AppError
 from ..deps import get_current_user, require_admin
 from ..models.orm import AuditLog, Job, Provider, ProviderModel, User
-from ..schemas.providers import ModelCreate, ModelUpdate, ProviderCreate, ProviderUpdate
+from ..schemas.providers import (
+    EXTRA_FIELDS,
+    ModelCreate,
+    ModelUpdate,
+    ProviderCreate,
+    ProviderUpdate,
+)
+from ..services.provider_config import to_config
 
 router = APIRouter()
 models_router = APIRouter()
@@ -25,22 +32,20 @@ async def _p50_map(
         return {}
     rows = (
         await session.execute(
-            select(Job.provider_id, Job.submitted_at, Job.finished_at)
+            select(Job.provider_id, Job.latency_ms)
             .where(
                 Job.provider_id.in_(provider_ids),
                 Job.status == "succeeded",
                 Job.latency_ms.is_not(None),
                 Job.latency_ms >= 60000,
-                Job.submitted_at.is_not(None),
-                Job.finished_at.is_not(None),
             )
             .order_by(Job.finished_at.desc())
             .limit(200)
         )
     ).all()
     buckets: dict[int, list[float]] = {}
-    for provider_id, submitted, finished in rows:
-        buckets.setdefault(provider_id, []).append((finished - submitted).total_seconds())
+    for provider_id, latency_ms in rows:
+        buckets.setdefault(provider_id, []).append(latency_ms / 1000)
     result: dict[int, tuple[int, float]] = {}
     for provider_id, values in buckets.items():
         values.sort()
@@ -54,11 +59,21 @@ def _provider_out(
     provider: Provider, stats: tuple[int, float] | None = None
 ) -> dict:
     key = decrypt(provider.api_key_enc)
+    extra = dict(provider.extra_json or {})
+    info = protocol_info(provider.protocol)
+    caps = capabilities(provider.protocol, extra)
     return {
         "id": provider.id,
         "name": provider.name,
         "protocol": provider.protocol,
+        "protocol_label": info["label"],
         "base_url": provider.base_url,
+        "task_path": extra.get("task_path") or info["default_task_path"],
+        "auth_header": extra.get("auth_header") or "Authorization",
+        "auth_prefix": extra.get("auth_prefix", "Bearer"),
+        "supports_image_ref": caps["supports_image_ref"],
+        "supports_video_ref": caps["supports_video_ref"],
+        "notice": caps["notice"],
         "api_key_tail": mask(key),
         "has_key": bool(key),
         "concurrency": provider.concurrency,
@@ -76,6 +91,7 @@ def _model_out(model: ProviderModel) -> dict:
         "provider_id": model.provider_id,
         "alias": model.alias,
         "upstream_model": model.upstream_model,
+        "canonical_model": model.canonical_model or model.upstream_model,
         "price_per_run": model.price_per_run,
         "price_unit": model.price_unit,
         "ratios": model.ratios_json,
@@ -91,6 +107,35 @@ async def _get_provider(session: AsyncSession, provider_id: int) -> Provider:
     if provider is None:
         raise AppError("NOT_FOUND", "平台不存在", 404)
     return provider
+
+
+def _apply_extra(provider: Provider, payload: ProviderCreate | ProviderUpdate) -> None:
+    extra = dict(provider.extra_json or {})
+    fields = payload.model_fields_set
+    for key in EXTRA_FIELDS:
+        if key not in fields:
+            continue
+        value = getattr(payload, key)
+        if isinstance(value, str):
+            value = value.strip()
+            if key == "task_path" and value:
+                value = "/" + value.strip("/")
+        if value in (None, ""):
+            # auth_prefix 允许显式设为空串（不加前缀）
+            if key == "auth_prefix" and value == "":
+                extra[key] = ""
+            else:
+                extra.pop(key, None)
+        else:
+            extra[key] = value
+    if not protocol_info(provider.protocol)["task_path_editable"]:
+        extra.pop("task_path", None)
+    provider.extra_json = extra
+
+
+@router.get("/protocols")
+async def list_protocols(_user: User = Depends(get_current_user)) -> list[dict]:
+    return PROTOCOLS
 
 
 @router.get("")
@@ -121,7 +166,9 @@ async def create_provider(
         concurrency=payload.concurrency,
         timeout_s=payload.timeout_s,
         enabled=payload.enabled,
+        extra_json={},
     )
+    _apply_extra(provider, payload)
     session.add(provider)
     session.add(
         AuditLog(user_id=admin.id, action="create_provider", target=payload.name)
@@ -145,6 +192,8 @@ async def update_provider(
         if exists is not None:
             raise AppError("VALIDATION_ERROR", "平台名称已存在", 422)
         provider.name = payload.name
+    if payload.protocol:
+        provider.protocol = payload.protocol
     if payload.base_url:
         provider.base_url = payload.base_url.rstrip("/")
     if payload.api_key:
@@ -155,6 +204,7 @@ async def update_provider(
         provider.timeout_s = payload.timeout_s
     if payload.enabled is not None:
         provider.enabled = payload.enabled
+    _apply_extra(provider, payload)
 
     session.add(
         AuditLog(
@@ -194,15 +244,7 @@ async def probe_provider(
     if not api_key:
         raise AppError("VALIDATION_ERROR", "该平台未配置有效密钥", 422)
 
-    config = ProviderConfig(
-        id=provider.id,
-        name=provider.name,
-        base_url=provider.base_url,
-        api_key=api_key,
-        protocol=provider.protocol,
-        timeout_s=provider.timeout_s,
-        concurrency=provider.concurrency,
-    )
+    config = to_config(provider)
     try:
         async with httpx.AsyncClient(timeout=20) as http:
             result = await build_adapter(config, http).probe()
@@ -253,6 +295,7 @@ async def create_model(
         provider_id=provider_id,
         alias=payload.alias,
         upstream_model=payload.upstream_model,
+        canonical_model=(payload.canonical_model or "").strip() or None,
         price_per_run=payload.price_per_run,
         price_unit=payload.price_unit,
         ratios_json=payload.ratios,
@@ -296,6 +339,8 @@ async def update_model(
         value = getattr(payload, field)
         if value is not None:
             setattr(model, field, value)
+    if "canonical_model" in payload.model_fields_set:
+        model.canonical_model = (payload.canonical_model or "").strip() or None
     if payload.ratios is not None:
         model.ratios_json = payload.ratios
     if payload.durations is not None:

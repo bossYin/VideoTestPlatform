@@ -10,7 +10,14 @@ export type Provider = {
   id: number;
   name: string;
   protocol: string;
+  protocol_label: string;
   base_url: string;
+  task_path: string;
+  auth_header: string;
+  auth_prefix: string;
+  supports_image_ref: boolean;
+  supports_video_ref: boolean;
+  notice: string;
   api_key_tail: string;
   has_key: boolean;
   concurrency: number;
@@ -26,6 +33,7 @@ export type ModelInfo = {
   provider_id: number;
   alias: string;
   upstream_model: string;
+  canonical_model: string;
   price_per_run: number;
   price_unit: "run" | "second";
   ratios: string[];
@@ -34,6 +42,30 @@ export type ModelInfo = {
   param_style: string;
   enabled: boolean;
 };
+
+export type ProtocolInfo = {
+  key: string;
+  label: string;
+  description: string;
+  default_base_url: string;
+  default_task_path: string;
+  task_path_editable: boolean;
+  supports_image_ref: boolean;
+  supports_video_ref: boolean;
+  notice: string;
+};
+
+export type RefFile = {
+  id: string;
+  kind: "image" | "video";
+  filename: string;
+  mime: string;
+  bytes: number;
+  url: string;
+  public: boolean;
+};
+
+export type UserRow = User & { is_active: boolean };
 
 export type JobRow = {
   id: string;
@@ -44,6 +76,7 @@ export type JobRow = {
   duration: number;
   resolution: string;
   seed: number | null;
+  has_refs?: boolean;
   cost: number | null;
   latency_ms: number | null;
   error_code: string | null;
@@ -91,6 +124,7 @@ export type JobDetail = {
   latency_ms: number | null;
   error_code: string | null;
   error_msg: string | null;
+  references?: Array<{ kind: string; role: string; name: string; url: string }>;
   assets: Array<{
     id: string;
     kind: string;
@@ -163,6 +197,35 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   }
   return (await res.json()) as T;
 }
+
+/** 上传文件（multipart），不设置 Content-Type，交给浏览器带 boundary。 */
+export async function upload<T>(path: string, file: File): Promise<T> {
+  const form = new FormData();
+  form.append("file", file);
+  const res = await fetch(path, { method: "POST", body: form, credentials: "include" });
+  if (!res.ok) {
+    let code = "HTTP_" + res.status;
+    let message = res.statusText || "上传失败";
+    try {
+      const body = await res.json();
+      if (body && body.error) {
+        code = body.error.code || code;
+        message = body.error.message || message;
+      }
+    } catch {
+      // ignore
+    }
+    throw new ApiError(res.status, code, message);
+  }
+  return (await res.json()) as T;
+}
+
+export const REF_ROLE_LABELS: Record<string, string> = {
+  first_frame: "首帧",
+  last_frame: "尾帧",
+  reference_image: "参考图",
+  reference_video: "参考视频",
+};
 
 export function statusLabel(status: string): string {
   const map: Record<string, string> = {

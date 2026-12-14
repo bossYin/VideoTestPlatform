@@ -16,11 +16,11 @@ export default function LoginPage() {
     setLoading(true);
     setError("");
     try {
-      await api<{ user: User }>("/api/auth/login", {
+      const data = await api<{ user: User }>("/api/auth/login", {
         method: "POST",
         body: JSON.stringify({ username, password }),
       });
-      router.replace("/workbench");
+      router.replace(data.user.must_change_password ? "/settings?tab=account" : "/workbench");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "登录失败");
     } finally {

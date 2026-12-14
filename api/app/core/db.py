@@ -30,19 +30,32 @@ if _is_sqlite:
         cursor.close()
 
 
+# 轻量迁移：SQLite 已有库缺列时自动补齐（表, 列, 类型, 可选索引语句）
+_SQLITE_COLUMNS = [
+    ("assets", "phash", "VARCHAR(32)",
+     "CREATE INDEX IF NOT EXISTS ix_assets_phash ON assets (phash)"),
+    ("provider_models", "canonical_model", "VARCHAR(64)",
+     "CREATE INDEX IF NOT EXISTS ix_provider_models_canonical_model "
+     "ON provider_models (canonical_model)"),
+    ("jobs", "refs_json", "JSON", None),
+    ("jobs", "generated_at", "DATETIME", None),
+]
+
+
 async def init_db() -> None:
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
         if _is_sqlite:
-            rows = (await conn.exec_driver_sql("PRAGMA table_info(assets)")).fetchall()
-            columns = {row[1] for row in rows}
-            if "phash" not in columns:
-                await conn.exec_driver_sql(
-                    "ALTER TABLE assets ADD COLUMN phash VARCHAR(32)"
-                )
-                await conn.exec_driver_sql(
-                    "CREATE INDEX IF NOT EXISTS ix_assets_phash ON assets (phash)"
-                )
+            for table, column, ddl_type, index_sql in _SQLITE_COLUMNS:
+                rows = (
+                    await conn.exec_driver_sql(f"PRAGMA table_info({table})")
+                ).fetchall()
+                if column not in {row[1] for row in rows}:
+                    await conn.exec_driver_sql(
+                        f"ALTER TABLE {table} ADD COLUMN {column} {ddl_type}"
+                    )
+                    if index_sql:
+                        await conn.exec_driver_sql(index_sql)
 
 
 async def get_session() -> AsyncIterator[AsyncSession]:

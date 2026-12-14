@@ -10,7 +10,17 @@ from ..core.errors import AppError
 from ..core.security import new_id
 from ..deps import get_current_user
 from ..inspector.pipeline import run_inspection
-from ..models.orm import Asset, Inspection, Job, Provider, ProviderModel, Review, User
+from ..models.orm import (
+    AuditLog,
+    Asset,
+    Batch,
+    Inspection,
+    Job,
+    Provider,
+    ProviderModel,
+    Review,
+    User,
+)
 from ..schemas.jobs import ReviewIn
 from ..services.downloader import fetch_asset
 
@@ -95,10 +105,50 @@ async def get_job(
         "error_code": job.error_code,
         "error_msg": job.error_msg,
         "provider_task_id": job.provider_task_id,
+        "references": [
+            {k: v for k, v in ref.items() if k != "ref_id"}
+            | ({"url": f"/api/references/{ref['ref_id']}/file"} if ref.get("ref_id") else {})
+            for ref in (job.refs_json or [])
+        ],
         "assets": [_asset_out(asset) for asset in assets],
         "inspection": _inspection_out(inspection),
         "review": _review_out(review),
     }
+
+
+RETRYABLE = {"failed", "timeout", "cancelled"}
+
+
+@router.post("/{job_id}/retry")
+async def retry_job(
+    job_id: str,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> dict:
+    """失败 / 超时 / 已取消的任务重新提交一次（会重新计费）。"""
+    job = await session.get(Job, job_id)
+    if job is None:
+        raise AppError("NOT_FOUND", "任务不存在", 404)
+    if job.status not in RETRYABLE:
+        raise AppError("VALIDATION_ERROR", "只有失败、超时或已取消的任务可以重试", 422)
+
+    job.status = "pending"
+    job.provider_task_id = None
+    job.error_code = None
+    job.error_msg = None
+    job.worker_id = None
+    job.claimed_at = None
+    job.submitted_at = None
+    job.generated_at = None
+    job.finished_at = None
+    job.latency_ms = None
+    job.retry_count = 0
+    batch = await session.get(Batch, job.batch_id)
+    if batch is not None:
+        batch.status = "running"
+    session.add(AuditLog(user_id=user.id, action="retry_job", target=job.id))
+    await session.commit()
+    return {"id": job.id, "status": job.status}
 
 
 @router.post("/{job_id}/fetch-asset")

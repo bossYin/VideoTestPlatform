@@ -32,6 +32,11 @@ class Settings(BaseSettings):
     baidu_vod_token: str = ""
     ocr_enabled: str = "auto"
 
+    # 上传的参考视频需要让上游能下载：填本平台的公网地址（如 https://vtp.example.com）
+    public_base_url: str = ""
+    ref_image_max_mb: int = 10
+    ref_video_max_mb: int = 50
+
     poll_intervals: str = "10,15,20,30"
     max_tasks: int = 16
 

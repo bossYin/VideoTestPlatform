@@ -10,7 +10,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..core.errors import AppError
 from ..core.security import new_id
 from ..models.orm import Batch, Job, Provider, ProviderModel, User
+from ..adapters.registry import capabilities
 from ..schemas.batches import BatchCreate
+from .references import normalize_refs
 
 WAVE_SECONDS = 300
 ESTIMATE_OVERHEAD = 60
@@ -24,8 +26,13 @@ class Plan:
     unit_cost: float
 
 
-def _prompt_hash(prompt: str) -> str:
-    return hashlib.sha256(prompt.encode("utf-8")).hexdigest()
+def _prompt_hash(prompt: str, refs: list[dict] | None = None) -> str:
+    text = prompt
+    if refs:
+        text += "\n" + "|".join(
+            f"{r['kind']}:{r['role']}:{r.get('ref_id') or r.get('url')}" for r in refs
+        )
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
 def _fail(message: str) -> AppError:
@@ -39,14 +46,12 @@ async def _p50_by_provider(
         return {}
     rows = (
         await session.execute(
-            select(Job.provider_id, Job.submitted_at, Job.finished_at)
+            select(Job.provider_id, Job.latency_ms)
             .where(
                 Job.provider_id.in_(provider_ids),
                 Job.status == "succeeded",
                 Job.latency_ms.is_not(None),
                 Job.latency_ms >= 60000,
-                Job.submitted_at.is_not(None),
-                Job.finished_at.is_not(None),
             )
             .order_by(Job.finished_at.desc())
             .limit(200)
@@ -54,8 +59,8 @@ async def _p50_by_provider(
     ).all()
 
     buckets: dict[int, list[float]] = {}
-    for provider_id, submitted, finished in rows:
-        buckets.setdefault(provider_id, []).append((finished - submitted).total_seconds())
+    for provider_id, latency_ms in rows:
+        buckets.setdefault(provider_id, []).append(latency_ms / 1000)
 
     result: dict[int, tuple[int, float]] = {}
     for provider_id, values in buckets.items():
@@ -87,6 +92,12 @@ async def create_batch(
         ).all()
     }
 
+    refs = await normalize_refs(
+        session, [r.model_dump(exclude_none=True) for r in payload.references]
+    )
+    need_image = any(r["kind"] == "image" for r in refs)
+    need_video = any(r["kind"] == "video" for r in refs)
+
     plans: list[Plan] = []
     seen: set[tuple[int, int]] = set()
 
@@ -96,6 +107,11 @@ async def create_batch(
             raise _fail(f"平台 {target.provider_id} 不存在")
         if not provider.enabled:
             raise _fail(f"平台 {provider.name} 已停用")
+        caps = capabilities(provider.protocol, provider.extra_json)
+        if need_image and not caps["supports_image_ref"]:
+            raise _fail(f"平台 {provider.name} 不支持参考图，请取消勾选该平台或去掉参考图")
+        if need_video and not caps["supports_video_ref"]:
+            raise _fail(f"平台 {provider.name} 不支持参考视频，请取消勾选该平台或去掉参考视频")
 
         for model_id in dict.fromkeys(target.model_ids):
             if (target.provider_id, model_id) in seen:
@@ -138,7 +154,7 @@ async def create_batch(
             plans.append(Plan(provider, model, resolution, unit_cost))
 
     batch_id = new_id("b")
-    prompt_hash = _prompt_hash(payload.prompt)
+    prompt_hash = _prompt_hash(payload.prompt, refs)
     total_cost = 0.0
     index = 0
 
@@ -152,7 +168,8 @@ async def create_batch(
     session.add(batch)
 
     for plan in plans:
-        for _ in range(payload.count):
+        # 同一轮重复在各平台用同一个种子，不同轮用不同种子：既能横向对比，又保留多条的意义
+        for repeat in range(payload.count):
             session.add(
                 Job(
                     id=new_id("j"),
@@ -164,7 +181,8 @@ async def create_batch(
                     ratio=payload.ratio,
                     duration=payload.duration,
                     resolution=plan.resolution,
-                    seed=payload.seed,
+                    seed=(payload.seed + repeat) if payload.seed is not None else None,
+                    refs_json=refs or None,
                     idx=index,
                     status="pending",
                     cost=round(plan.unit_cost, 2),

@@ -10,6 +10,7 @@ import {
   JobRow,
   Review,
   formatMs,
+  REF_ROLE_LABELS,
   statusLabel,
 } from "../../../lib/api";
 
@@ -47,6 +48,8 @@ export default function RunPage() {
   });
   const [comment, setComment] = useState("");
   const [saving, setSaving] = useState(false);
+  const [sseKey, setSseKey] = useState(0);
+  const [actionMsg, setActionMsg] = useState("");
 
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000);
@@ -122,7 +125,34 @@ export default function RunPage() {
     });
 
     return () => source.close();
-  }, [batchId, refresh]);
+  }, [batchId, refresh, sseKey]);
+
+  async function cancelBatch() {
+    if (!window.confirm("取消后未完成的任务都不再提交或查询。已经提交到平台的任务，平台那边可能仍会生成并扣费。确定取消？")) {
+      return;
+    }
+    try {
+      const result = await api<{ cancelled_jobs: number }>("/api/batches/" + batchId + "/cancel", {
+        method: "POST",
+      });
+      setActionMsg("已取消 " + result.cancelled_jobs + " 个未完成任务");
+      await refresh();
+    } catch (err) {
+      setActionMsg(err instanceof ApiError ? err.message : "取消失败");
+    }
+  }
+
+  async function retryJob(id: string) {
+    if (!window.confirm("重试会重新提交一次，会再次计费。确定重试？")) return;
+    try {
+      await api("/api/jobs/" + id + "/retry", { method: "POST" });
+      setActionMsg("已重新排队");
+      await refresh();
+      setSseKey((v) => v + 1);
+    } catch (err) {
+      setActionMsg(err instanceof ApiError ? err.message : "重试失败");
+    }
+  }
 
   async function openJob(id: string) {
     setOpenId(id);
@@ -201,9 +231,14 @@ export default function RunPage() {
           <span className={"badge " + (connected ? "badge-ok" : "badge-pending")}>
             {connected ? "实时更新中" : "未连接"}
           </span>
+          {detail.batch.status === "running" ? (
+            <button className="btn btn-danger" style={{ marginLeft: 12 }} onClick={cancelBatch}>
+              取消批次
+            </button>
+          ) : null}
           <button
             className="btn"
-            style={{ marginLeft: 12 }}
+            style={{ marginLeft: 8 }}
             onClick={() => router.push("/runs")}
           >
             返回历史批次
@@ -224,6 +259,8 @@ export default function RunPage() {
           </button>
         </div>
       </div>
+
+      {actionMsg ? <div className="alert alert-info">{actionMsg}</div> : null}
 
       <div className="card">
         <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 8 }}>
@@ -291,6 +328,18 @@ export default function RunPage() {
                   {job.error_code}: {job.error_msg}
                 </div>
               ) : null}
+              {job.status === "failed" || job.status === "timeout" || job.status === "cancelled" ? (
+                <button
+                  className="btn btn-sm"
+                  style={{ marginTop: 8 }}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    retryJob(job.id);
+                  }}
+                >
+                  重试
+                </button>
+              ) : null}
             </div>
           </div>
         ))}
@@ -329,6 +378,16 @@ export default function RunPage() {
                   {jobDetail.provider} · {jobDetail.model} · {jobDetail.ratio} ·{" "}
                   {jobDetail.duration}s · {jobDetail.resolution || "-"}
                 </div>
+                {jobDetail.references && jobDetail.references.length ? (
+                  <div className="muted" style={{ marginBottom: 4 }}>
+                    参考素材：
+                    {jobDetail.references.map((ref, index) => (
+                      <a key={index} href={ref.url} target="_blank" rel="noreferrer" style={{ marginRight: 8 }}>
+                        {REF_ROLE_LABELS[ref.role] || ref.role} · {ref.name}
+                      </a>
+                    ))}
+                  </div>
+                ) : null}
                 <div className="muted" style={{ marginBottom: 12 }}>
                   {jobDetail.assets
                     .filter((asset) => asset.kind === "video")

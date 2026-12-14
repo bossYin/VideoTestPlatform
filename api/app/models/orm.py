@@ -49,7 +49,7 @@ class Provider(Base):
     api_key_enc: Mapped[str | None] = mapped_column(Text, nullable=True)
     extra_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     concurrency: Mapped[int] = mapped_column(Integer, default=3)
-    timeout_s: Mapped[int] = mapped_column(Integer, default=900)
+    timeout_s: Mapped[int] = mapped_column(Integer, default=1000)
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
@@ -68,6 +68,8 @@ class ProviderModel(Base):
     )
     alias: Mapped[str] = mapped_column(String(64))
     upstream_model: Mapped[str] = mapped_column(String(128))
+    # 跨平台对比用的标准模型名，例如 seedance-2.0-fast；同名即视为同一个模型
+    canonical_model: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
     price_per_run: Mapped[float] = mapped_column(default=0.0)
     price_unit: Mapped[str] = mapped_column(String(16), default="run")
     ratios_json: Mapped[list[str]] = mapped_column(JSON, default=list)
@@ -135,6 +137,8 @@ class Job(Base):
     duration: Mapped[int] = mapped_column(Integer)
     resolution: Mapped[str] = mapped_column(String(16), default="")
     seed: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # 参考素材：[{kind, role, ref_id | url}]
+    refs_json: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON, nullable=True)
     idx: Mapped[int] = mapped_column(Integer, default=0)
     status: Mapped[str] = mapped_column(String(16), default="pending")
     provider_task_id: Mapped[str | None] = mapped_column(String(128), nullable=True, index=True)
@@ -145,6 +149,8 @@ class Job(Base):
     claimed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_poll_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # 上游报告生成完成的时间（不含下载与检测），latency_ms = generated_at - submitted_at
+    generated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     latency_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
     cost: Mapped[float | None] = mapped_column(nullable=True)
@@ -174,6 +180,22 @@ class Asset(Base):
     bit_rate: Mapped[int | None] = mapped_column(Integer, nullable=True)
     phash: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
     probe_json: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class RefFile(Base):
+    """用户上传的参考图 / 参考视频。"""
+
+    __tablename__ = "ref_files"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    kind: Mapped[str] = mapped_column(String(16))
+    filename: Mapped[str] = mapped_column(String(255))
+    rel_path: Mapped[str] = mapped_column(String(255))
+    mime: Mapped[str] = mapped_column(String(64))
+    bytes: Mapped[int] = mapped_column(Integer)
+    sha256: Mapped[str] = mapped_column(String(64), index=True)
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 

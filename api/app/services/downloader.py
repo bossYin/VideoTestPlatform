@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import hashlib
 from datetime import datetime, timezone
 
@@ -50,7 +51,7 @@ async def fetch_asset(
         raise
 
     try:
-        meta = probe(path)
+        meta = await asyncio.to_thread(probe, path)
     except Exception as exc:  # noqa: BLE001
         path.unlink(missing_ok=True)
         raise DownloadError(f"ffprobe 解析失败：{exc}") from exc
@@ -64,7 +65,9 @@ async def fetch_asset(
     cover_path = abs_path(cover_rel)
     cover_ok = True
     try:
-        extract_cover(path, cover_path, at=min(1.0, max(duration / 2, 0.1)))
+        await asyncio.to_thread(
+            extract_cover, path, cover_path, min(1.0, max(duration / 2, 0.1))
+        )
     except Exception:  # noqa: BLE001
         cover_ok = False
 

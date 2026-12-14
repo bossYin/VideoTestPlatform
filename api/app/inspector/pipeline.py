@@ -1,7 +1,7 @@
 from __future__ import annotations
-from pathlib import Path
-
+import asyncio
 import statistics
+from pathlib import Path
 from typing import Any
 
 import cv2
@@ -13,7 +13,7 @@ from ..core.security import new_id
 from ..models.orm import Asset, Inspection, Job, Provider, ProviderModel
 from ..services.storage import abs_path
 
-ENGINE_VERSION = "1.0"
+ENGINE_VERSION = "1.1"
 
 THRESHOLDS = {
     "duration_pass": 0.3,
@@ -25,6 +25,9 @@ THRESHOLDS = {
     "loop_fail": 0.95,
     "loop_warn": 0.88,
     "latency_warn": 0.2,
+    "tokens_over_fail": 1.15,
+    "tokens_under_warn": 0.85,
+    "fps_warn": 20,
     "min_samples": 3,
 }
 
@@ -86,11 +89,51 @@ def _load_templates() -> list[tuple[str, np.ndarray]]:
     return templates
 
 
+def _match_watermark(
+    frames: list[np.ndarray], templates: list[tuple[str, np.ndarray]]
+) -> tuple[float, str]:
+    best_score = 0.0
+    best_name = ""
+    for frame in frames:
+        height, width = frame.shape[:2]
+        rois = [
+            frame[: int(height * 0.2), : int(width * 0.24)],
+            frame[: int(height * 0.2), int(width * 0.76) :],
+            frame[int(height * 0.8) :, : int(width * 0.24)],
+            frame[int(height * 0.8) :, int(width * 0.76) :],
+        ]
+        for name, template in templates:
+            for roi in rois:
+                if roi.shape[0] < template.shape[0] or roi.shape[1] < template.shape[1]:
+                    continue
+                result = cv2.matchTemplate(roi, template, cv2.TM_CCOEFF_NORMED)
+                score = float(result.max())
+                if score > best_score:
+                    best_score = score
+                    best_name = name
+    return best_score, best_name
+
+
 def _hist(frame: np.ndarray) -> np.ndarray:
     hsv = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
     hist = cv2.calcHist([hsv], [0, 1], None, [32, 32], [0, 180, 0, 256])
     cv2.normalize(hist, hist)
     return hist
+
+
+async def _same_request(session: AsyncSession, job: Job, other_id: str) -> bool:
+    """两条任务是否是同提示词、同参数、同种子的请求（此时结果相同是正常的）。"""
+    if job.seed is None:
+        return False
+    other = await session.get(Job, other_id)
+    return bool(
+        other is not None
+        and other.seed == job.seed
+        and other.prompt_hash == job.prompt_hash
+        and other.ratio == job.ratio
+        and other.duration == job.duration
+        and other.resolution == job.resolution
+    )
 
 
 async def run_inspection(session: AsyncSession, job: Job, asset: Asset) -> Inspection:
@@ -99,7 +142,7 @@ async def run_inspection(session: AsyncSession, job: Job, asset: Asset) -> Inspe
     checks: list[dict] = []
 
     moments = [duration_s * 1000 * ratio for ratio in (0.25, 0.5, 0.75)]
-    frames = _read_frames(path, moments)
+    frames = await asyncio.to_thread(_read_frames, path, moments)
     if frames:
         asset.phash = f"{_dhash(frames[len(frames) // 2]):016x}"
 
@@ -133,7 +176,7 @@ async def run_inspection(session: AsyncSession, job: Job, asset: Asset) -> Inspe
         checks.append(
             _check("resolution_match", "pass", "分辨率", "未指定分辨率，跳过")
         )
-    elif asset.height == expected_height:
+    elif asset.width and asset.height and min(asset.width, asset.height) == expected_height:
         checks.append(
             _check(
                 "resolution_match",
@@ -207,13 +250,19 @@ async def run_inspection(session: AsyncSession, job: Job, asset: Asset) -> Inspe
         ).limit(1)
     )
     if duplicate is not None:
+        same_source = await _same_request(session, job, duplicate.job_id)
         checks.append(
             _check(
                 "sha256_duplicate",
-                "fail",
+                "warn" if same_source else "fail",
                 "文件复用",
-                f"与任务 {duplicate.job_id} 的文件完全相同",
-                {"duplicate_job": duplicate.job_id},
+                (
+                    f"与任务 {duplicate.job_id} 的文件完全相同；两者提示词与种子一致，"
+                    "多半是同一上游（可据此判断两家中转是同一货源）"
+                    if same_source
+                    else f"与任务 {duplicate.job_id} 的文件完全相同，疑似拿旧视频充数"
+                ),
+                {"duplicate_job": duplicate.job_id, "same_request": same_source},
             )
         )
     else:
@@ -229,20 +278,27 @@ async def run_inspection(session: AsyncSession, job: Job, asset: Asset) -> Inspe
                     Asset.job_id != job.id,
                     Asset.phash.is_not(None),
                 )
-                .limit(300)
+                .order_by(Asset.created_at.desc())
+                .limit(1000)
             )
         ).all()
         distances = sorted(
             (_hamming(asset.phash, other.phash or ""), other.job_id) for other in others
         )
         if distances and distances[0][0] <= THRESHOLDS["phash_fail"]:
+            same_source = await _same_request(session, job, distances[0][1])
             checks.append(
                 _check(
                     "phash_duplicate",
-                    "fail",
+                    "warn" if same_source else "fail",
                     "画面复用",
-                    f"与任务 {distances[0][1]} 的画面几乎相同（距离 {distances[0][0]}）",
-                    {"distance": distances[0][0], "job": distances[0][1]},
+                    f"与任务 {distances[0][1]} 的画面几乎相同（距离 {distances[0][0]}）"
+                    + ("；提示词与种子一致，可能是同一上游" if same_source else ""),
+                    {
+                        "distance": distances[0][0],
+                        "job": distances[0][1],
+                        "same_request": same_source,
+                    },
                 )
             )
         elif distances and distances[0][0] <= THRESHOLDS["phash_warn"]:
@@ -263,7 +319,9 @@ async def run_inspection(session: AsyncSession, job: Job, asset: Asset) -> Inspe
         checks.append(_check("loop_detect", "pass", "循环拼接", "时长不足 8s，跳过"))
     else:
         seconds = int(duration_s)
-        loop_frames = _read_frames(path, [index * 1000.0 for index in range(seconds)])
+        loop_frames = await asyncio.to_thread(
+            _read_frames, path, [index * 1000.0 for index in range(seconds)]
+        )
         if len(loop_frames) >= 8:
             half = len(loop_frames) // 2
             hists = [_hist(frame) for frame in loop_frames]
@@ -318,28 +376,12 @@ async def run_inspection(session: AsyncSession, job: Job, asset: Asset) -> Inspe
             )
         )
     else:
-        watermark_frames = frames or _read_frames(
-            path, [duration_s * 1000 * ratio for ratio in (0.1, 0.5, 0.9)]
+        watermark_frames = frames or await asyncio.to_thread(
+            _read_frames, path, [duration_s * 1000 * ratio for ratio in (0.1, 0.5, 0.9)]
         )
-        best_score = 0.0
-        best_name = ""
-        for frame in watermark_frames:
-            height, width = frame.shape[:2]
-            rois = [
-                frame[: int(height * 0.2), : int(width * 0.24)],
-                frame[: int(height * 0.2), int(width * 0.76) :],
-                frame[int(height * 0.8) :, : int(width * 0.24)],
-                frame[int(height * 0.8) :, int(width * 0.76) :],
-            ]
-            for name, template in templates:
-                for roi in rois:
-                    if roi.shape[0] < template.shape[0] or roi.shape[1] < template.shape[1]:
-                        continue
-                    result = cv2.matchTemplate(roi, template, cv2.TM_CCOEFF_NORMED)
-                    score = float(result.max())
-                    if score > best_score:
-                        best_score = score
-                        best_name = name
+        best_score, best_name = await asyncio.to_thread(
+            _match_watermark, watermark_frames, templates
+        )
         if best_score >= WATERMARK_FAIL:
             checks.append(
                 _check(
@@ -397,7 +439,94 @@ async def run_inspection(session: AsyncSession, job: Job, asset: Asset) -> Inspe
             _check("response_fields", "pass", "响应字段", "model 与 usage 均已回显")
         )
 
-    # 8. latency anomaly
+    # 9. token billing vs delivered video
+    usage = raw.get("usage") or {}
+    reported = usage.get("completion_tokens") or usage.get("total_tokens")
+    fps = asset.fps or raw.get("framespersecond")
+    if not reported or not (asset.width and asset.height and fps and duration_s):
+        checks.append(
+            _check("usage_tokens", "pass", "计费核对", "未回传 token 用量或视频信息不全，跳过")
+        )
+    else:
+        expected = asset.width * asset.height * float(fps) * duration_s / 1024
+        ratio = float(reported) / expected if expected else 1.0
+        evidence = {
+            "reported_tokens": int(reported),
+            "expected_tokens": int(expected),
+            "ratio": round(ratio, 3),
+            "formula": "宽×高×帧率×时长÷1024",
+        }
+        if ratio > THRESHOLDS["tokens_over_fail"]:
+            checks.append(
+                _check(
+                    "usage_tokens",
+                    "fail",
+                    "计费核对",
+                    f"计费 {int(reported)} token，实际交付视频只值约 {int(expected)} token，"
+                    f"多计 {ratio - 1:.0%}",
+                    evidence,
+                )
+            )
+        elif ratio < THRESHOLDS["tokens_under_warn"]:
+            checks.append(
+                _check(
+                    "usage_tokens",
+                    "warn",
+                    "计费核对",
+                    f"计费 {int(reported)} token，与实际视频（约 {int(expected)}）不符，"
+                    "用量数据可能不真实",
+                    evidence,
+                )
+            )
+        else:
+            checks.append(
+                _check(
+                    "usage_tokens",
+                    "pass",
+                    "计费核对",
+                    f"计费 {int(reported)} token，与实际视频一致（比值 {ratio:.2f}）",
+                    evidence,
+                )
+            )
+
+    # 10. spec echo: 上游声称的规格 vs 实际文件
+    problems: list[str] = []
+    claimed_res = str(raw.get("resolution") or "")
+    claimed_height = RESOLUTION_HEIGHT.get(claimed_res)
+    if claimed_height and asset.height and min(asset.width or 0, asset.height) != claimed_height:
+        problems.append(f"声称 {claimed_res}，实际 {asset.width}x{asset.height}")
+    claimed_fps = raw.get("framespersecond")
+    if claimed_fps and asset.fps and abs(float(claimed_fps) - asset.fps) > 1:
+        problems.append(f"声称 {claimed_fps}fps，实际 {asset.fps}fps")
+    claimed_duration = raw.get("duration")
+    if claimed_duration and abs(float(claimed_duration) - duration_s) > THRESHOLDS["duration_warn"]:
+        problems.append(f"声称 {claimed_duration}s，实际 {duration_s:.2f}s")
+    if problems:
+        checks.append(
+            _check(
+                "spec_echo",
+                "fail",
+                "规格一致性",
+                "；".join(problems),
+                {"claimed": {"resolution": claimed_res, "fps": claimed_fps, "duration": claimed_duration}},
+            )
+        )
+    elif asset.fps and asset.fps < THRESHOLDS["fps_warn"]:
+        checks.append(
+            _check(
+                "spec_echo",
+                "warn",
+                "规格一致性",
+                f"帧率只有 {asset.fps}fps，可能是低配模型",
+                {"fps": asset.fps},
+            )
+        )
+    else:
+        checks.append(
+            _check("spec_echo", "pass", "规格一致性", "上游声称的规格与实际文件一致")
+        )
+
+    # 11. latency anomaly
     provider = await session.get(Provider, job.provider_id)
     if provider is None or not job.latency_ms:
         checks.append(_check("latency_anomaly", "pass", "耗时异常", "无耗时数据，跳过"))

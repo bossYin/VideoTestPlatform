@@ -14,9 +14,19 @@ class ProviderConfig:
     name: str
     base_url: str
     api_key: str
-    protocol: str = "baidu_vod"
-    timeout_s: int = 900
+    protocol: str = "ark"
+    timeout_s: int = 1000
     concurrency: int = 3
+    extra: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass
+class Reference:
+    """参考素材。url 已由调度层解析为上游可访问的地址（公网 URL 或 data URL）。"""
+
+    kind: Literal["image", "video"]
+    role: str
+    url: str
 
 
 @dataclass
@@ -28,7 +38,7 @@ class SubmitRequest:
     resolution: str | None = None
     seed: int | None = None
     watermark: bool | None = None
-    first_frame_url: str | None = None
+    references: list[Reference] = field(default_factory=list)
     extra: dict[str, Any] = field(default_factory=dict)
 
 
@@ -89,8 +99,13 @@ class ProviderAdapter(ABC):
         return {"ok": True, "message": "not implemented"}
 
     def headers(self) -> dict[str, str]:
+        extra = self.provider.extra or {}
+        header = str(extra.get("auth_header") or "Authorization")
+        prefix = extra.get("auth_prefix")
+        prefix = "Bearer" if prefix is None else str(prefix)
+        value = f"{prefix} {self.provider.api_key}".strip() if prefix else self.provider.api_key
         return {
-            "Authorization": f"Bearer {self.provider.api_key}",
+            header: value,
             "Content-Type": "application/json",
             "Accept": "application/json",
         }

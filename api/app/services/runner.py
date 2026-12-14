@@ -9,14 +9,16 @@ import httpx
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..adapters.base import ProviderConfig, ProviderError, SubmitRequest
+from ..adapters.base import ProviderError, SubmitRequest
 from ..adapters.registry import build_adapter
 from ..core.config import settings
-from ..core.crypto import decrypt
 from ..core.db import SessionLocal
+from ..core.errors import AppError
 from ..inspector.pipeline import run_inspection
 from ..models.orm import Batch, Job, Provider, ProviderModel
 from .downloader import fetch_asset
+from .provider_config import to_config
+from .references import resolve_refs
 
 TERMINAL = {"succeeded", "failed", "timeout", "cancelled"}
 ACTIVE = {"pending", "queued", "submitted", "running", "downloading"}
@@ -44,16 +46,18 @@ class Claim:
     concurrency: int
 
 
-async def claim_one(session: AsyncSession, worker_id: str) -> Claim | None:
-    row = (
-        await session.execute(
-            select(Job.id, Job.provider_id, Provider.concurrency)
-            .join(Provider, Job.provider_id == Provider.id)
-            .where(Job.status == "pending")
-            .order_by(Job.created_at)
-            .limit(1)
-        )
-    ).first()
+async def claim_one(
+    session: AsyncSession, worker_id: str, saturated: set[int] | None = None
+) -> Claim | None:
+    """领取最早的一条待办任务；已占满并发的平台跳过，避免一家平台堵住其他平台。"""
+    query = (
+        select(Job.id, Job.provider_id, Provider.concurrency)
+        .join(Provider, Job.provider_id == Provider.id)
+        .where(Job.status == "pending")
+    )
+    if saturated:
+        query = query.where(Job.provider_id.not_in(saturated))
+    row = (await session.execute(query.order_by(Job.created_at).limit(1))).first()
     if row is None:
         return None
 
@@ -110,6 +114,8 @@ async def _refresh_batch(session: AsyncSession, batch_id: str) -> None:
     batch = await session.get(Batch, batch_id)
     if batch is None:
         return
+    if batch.status == "cancelled":
+        return
     bad = sum(counts.get(status, 0) for status in ("failed", "timeout", "cancelled"))
     batch.status = "done" if bad == 0 else "partial"
     await session.commit()
@@ -158,18 +164,21 @@ async def run_job(claim: Claim, http: httpx.AsyncClient, sem: asyncio.Semaphore)
                 )
                 return
 
-            config = ProviderConfig(
-                id=provider.id,
-                name=provider.name,
-                base_url=provider.base_url,
-                api_key=decrypt(provider.api_key_enc),
-                protocol=provider.protocol,
-                timeout_s=provider.timeout_s,
-                concurrency=provider.concurrency,
-            )
-            adapter = build_adapter(config, http)
+            adapter = build_adapter(to_config(provider), http)
 
             if not job.provider_task_id:
+                try:
+                    references = await resolve_refs(session, job.refs_json)
+                except AppError as exc:
+                    await _finish_with_error(
+                        session, job, "REFERENCE_INVALID", exc.message, False
+                    )
+                    return
+                except OSError as exc:
+                    await _finish_with_error(
+                        session, job, "REFERENCE_INVALID", f"参考素材读取失败：{exc}", False
+                    )
+                    return
                 request = SubmitRequest(
                     prompt=job.prompt,
                     upstream_model=model.upstream_model,
@@ -177,6 +186,7 @@ async def run_job(claim: Claim, http: httpx.AsyncClient, sem: asyncio.Semaphore)
                     duration=job.duration,
                     resolution=job.resolution or None,
                     seed=job.seed,
+                    references=references,
                 )
                 try:
                     result = await adapter.submit(request)
@@ -249,6 +259,11 @@ async def run_job(claim: Claim, http: httpx.AsyncClient, sem: asyncio.Semaphore)
                     log(f"{job.id} 轮询异常（{message}），继续等待")
                     continue
 
+                # 等待期间可能被用户取消，先读最新状态再写，避免覆盖 cancelled
+                await session.refresh(job)
+                if job.status == "cancelled":
+                    log(f"{job.id} 已取消")
+                    return
                 job.last_poll_at = utcnow()
                 job.raw_response_json = poll.raw
 
@@ -264,6 +279,14 @@ async def run_job(claim: Claim, http: httpx.AsyncClient, sem: asyncio.Semaphore)
                         )
                         return
 
+                    # 生成耗时只算到上游报告完成为止，不含下载与检测
+                    job.generated_at = utcnow()
+                    submitted = _aware(job.submitted_at)
+                    job.latency_ms = (
+                        int((job.generated_at - submitted).total_seconds() * 1000)
+                        if submitted
+                        else None
+                    )
                     job.status = "downloading"
                     job.error_code = None
                     job.error_msg = None
@@ -301,14 +324,12 @@ async def run_job(claim: Claim, http: httpx.AsyncClient, sem: asyncio.Semaphore)
                     except Exception as exc:  # noqa: BLE001
                         log(f"{job.id} 检测失败：{type(exc).__name__}: {exc}")
 
+                    await session.refresh(job)
+                    if job.status == "cancelled":
+                        log(f"{job.id} 已取消（视频已落盘）")
+                        return
                     job.status = "succeeded"
                     job.finished_at = utcnow()
-                    submitted = _aware(job.submitted_at)
-                    job.latency_ms = (
-                        int((job.finished_at - submitted).total_seconds() * 1000)
-                        if submitted
-                        else None
-                    )
                     await session.commit()
                     log(
                         f"{job.id} 成功，耗时 {job.latency_ms} ms，"

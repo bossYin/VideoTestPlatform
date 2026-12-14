@@ -50,6 +50,12 @@ export default function TopNav() {
         >
           历史批次
         </Link>
+        <Link
+          href="/settings"
+          className={"nav-link" + (pathname === "/settings" ? " active" : "")}
+        >
+          设置
+        </Link>
         <span className="nav-spacer" />
         {user ? <span className="muted">{user.display_name || user.username}</span> : null}
         <button className="btn" onClick={logout}>

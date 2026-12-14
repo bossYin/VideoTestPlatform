@@ -2,31 +2,59 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, Field, HttpUrl
+from pydantic import BaseModel, Field
+
+Protocol = Literal["ark", "baidu_vod"]
 
 
 class ProviderCreate(BaseModel):
     name: str = Field(min_length=1, max_length=64)
-    protocol: Literal["baidu_vod"] = "baidu_vod"
+    protocol: Protocol = "ark"
     base_url: str = Field(min_length=8, max_length=255)
     api_key: str = Field(min_length=8, max_length=4096)
     concurrency: int = Field(default=3, ge=1, le=20)
-    timeout_s: int = Field(default=900, ge=60, le=3600)
+    timeout_s: int = Field(default=1000, ge=60, le=3600)
     enabled: bool = True
+    # 方舟兼容协议可改接口路径；鉴权头默认 Authorization: Bearer <key>
+    task_path: str | None = Field(default=None, max_length=255)
+    auth_header: str | None = Field(default=None, max_length=64)
+    auth_prefix: str | None = Field(default=None, max_length=32)
+    # 能力覆盖；为空时取协议默认值
+    supports_image_ref: bool | None = None
+    supports_video_ref: bool | None = None
+    notice: str | None = Field(default=None, max_length=200)
 
 
 class ProviderUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=64)
+    protocol: Protocol | None = None
     base_url: str | None = Field(default=None, min_length=8, max_length=255)
     api_key: str | None = Field(default=None, min_length=8, max_length=4096)
     concurrency: int | None = Field(default=None, ge=1, le=20)
     timeout_s: int | None = Field(default=None, ge=60, le=3600)
     enabled: bool | None = None
+    task_path: str | None = Field(default=None, max_length=255)
+    auth_header: str | None = Field(default=None, max_length=64)
+    auth_prefix: str | None = Field(default=None, max_length=32)
+    supports_image_ref: bool | None = None
+    supports_video_ref: bool | None = None
+    notice: str | None = Field(default=None, max_length=200)
+
+
+EXTRA_FIELDS = (
+    "task_path",
+    "auth_header",
+    "auth_prefix",
+    "supports_image_ref",
+    "supports_video_ref",
+    "notice",
+)
 
 
 class ModelCreate(BaseModel):
     alias: str = Field(min_length=1, max_length=64)
     upstream_model: str = Field(min_length=1, max_length=128)
+    canonical_model: str | None = Field(default=None, max_length=64)
     price_per_run: float = Field(default=0, ge=0)
     price_unit: Literal["run", "second"] = "run"
     ratios: list[str] = Field(default_factory=lambda: ["16:9", "9:16", "1:1"])
@@ -39,6 +67,7 @@ class ModelCreate(BaseModel):
 class ModelUpdate(BaseModel):
     alias: str | None = Field(default=None, min_length=1, max_length=64)
     upstream_model: str | None = Field(default=None, min_length=1, max_length=128)
+    canonical_model: str | None = Field(default=None, max_length=64)
     price_per_run: float | None = Field(default=None, ge=0)
     price_unit: Literal["run", "second"] | None = None
     ratios: list[str] | None = None

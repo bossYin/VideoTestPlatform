@@ -1,10 +1,19 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { api, ApiError, ModelInfo, Provider } from "../../lib/api";
+import {
+  api,
+  ApiError,
+  INPUT_MODE_LABELS,
+  InputMode,
+  ModelInfo,
+  BILLING_LABELS,
+  PriceUnit,
+  Provider,
+} from "../../lib/api";
 
 const RATIOS = ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9", "adaptive"];
-const DURATIONS = [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
+const DURATIONS = [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 20, 25, 30];
 const RESOLUTIONS = ["480p", "720p", "1080p"];
 
 type FormState = {
@@ -13,7 +22,8 @@ type FormState = {
   upstream_model: string;
   canonical_model: string;
   price_per_run: number;
-  price_unit: "run" | "second";
+  price_unit: PriceUnit;
+  input_mode: InputMode;
   ratios: string[];
   durations: number[];
   resolutions: string[];
@@ -26,6 +36,7 @@ const EMPTY: FormState = {
   canonical_model: "",
   price_per_run: 0,
   price_unit: "run",
+  input_mode: "any",
   ratios: ["16:9", "9:16", "1:1"],
   durations: [5, 10],
   resolutions: ["720p"],
@@ -88,6 +99,7 @@ export default function ModelsPanel({ version }: { version: number }) {
       canonical_model: model.canonical_model || "",
       price_per_run: model.price_per_run,
       price_unit: model.price_unit,
+      input_mode: model.input_mode || "any",
       ratios: model.ratios || [],
       durations: model.durations || [],
       resolutions: model.resolutions || [],
@@ -107,6 +119,7 @@ export default function ModelsPanel({ version }: { version: number }) {
       canonical_model: form.canonical_model.trim(),
       price_per_run: form.price_per_run,
       price_unit: form.price_unit,
+      input_mode: form.input_mode,
       ratios: form.ratios,
       durations: [...form.durations].sort((a, b) => a - b),
       resolutions: RESOLUTIONS.filter((r) => form.resolutions.includes(r)),
@@ -206,24 +219,28 @@ export default function ModelsPanel({ version }: { version: number }) {
               </div>
             </div>
             <div className="field">
-              <label>单价（元）</label>
-              <input
-                type="number"
-                min={0}
-                step={0.01}
-                value={form.price_per_run}
-                onChange={(e) => update("price_per_run", Number(e.target.value) || 0)}
-              />
-            </div>
-            <div className="field">
-              <label>计价方式</label>
+              <label>计费方式</label>
               <select
                 value={form.price_unit}
-                onChange={(e) => update("price_unit", e.target.value as "run" | "second")}
+                onChange={(e) => update("price_unit", e.target.value as PriceUnit)}
               >
-                <option value="run">按条</option>
-                <option value="second">按秒</option>
+                <option value="token">按 token 计费</option>
+                <option value="second">按秒计费</option>
+                <option value="run">按条计费</option>
               </select>
+            </div>
+            <div className="field full">
+              <label>输入方式</label>
+              <select
+                value={form.input_mode}
+                onChange={(e) => update("input_mode", e.target.value as InputMode)}
+              >
+                <option value="any">不限（一个模型同时支持文生、图生、参考）</option>
+                <option value="text">文生视频（只用提示词）</option>
+                <option value="image">图生视频（首帧 / 尾帧图）</option>
+                <option value="reference">参考生视频（参考图 / 参考视频）</option>
+              </select>
+              <div className="hint">有些中转把文生、图生、参考生拆成不同的模型 ID，这里选对后，工作台会提示该模型需要什么素材。</div>
             </div>
             <div className="field full">
               <label>支持的比例</label>
@@ -292,7 +309,7 @@ export default function ModelsPanel({ version }: { version: number }) {
               <th>显示名称</th>
               <th>上游模型名</th>
               <th>标准模型名</th>
-              <th>单价</th>
+              <th>计费方式</th>
               <th>能力</th>
               <th>状态</th>
               <th>操作</th>
@@ -304,10 +321,15 @@ export default function ModelsPanel({ version }: { version: number }) {
                 <td>
                   <strong>{m.alias}</strong>
                 </td>
-                <td className="muted">{m.upstream_model}</td>
+                <td className="muted">
+                  {m.upstream_model}
+                  {m.input_mode && m.input_mode !== "any" ? (
+                    <div className="hint">{INPUT_MODE_LABELS[m.input_mode]}</div>
+                  ) : null}
+                </td>
                 <td>{m.canonical_model}</td>
                 <td>
-                  ¥{m.price_per_run}/{m.price_unit === "second" ? "秒" : "条"}
+                  {BILLING_LABELS[m.price_unit] || m.price_unit}
                 </td>
                 <td className="muted">
                   {(m.ratios || []).join(" ")}

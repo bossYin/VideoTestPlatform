@@ -39,6 +39,8 @@ _SQLITE_COLUMNS = [
      "ON provider_models (canonical_model)"),
     ("jobs", "refs_json", "JSON", None),
     ("jobs", "generated_at", "DATETIME", None),
+    ("jobs", "idem_key", "VARCHAR(64)", None),
+    ("provider_models", "input_mode", "VARCHAR(16) DEFAULT 'any'", None),
 ]
 
 

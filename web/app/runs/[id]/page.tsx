@@ -279,6 +279,40 @@ export default function RunPage() {
         </div>
       </div>
 
+      {detail.refs && detail.refs.length > 0 ? (
+        <>
+          <div style={{ height: 16 }} />
+          <div className="card">
+            <div className="section-title">本批参考素材（{detail.refs.length}）</div>
+            <div className="ref-list">
+              {detail.refs.map((ref, i) => (
+                <a
+                  className="ref-item"
+                  key={ref.key + ref.role}
+                  href={ref.url || undefined}
+                  target="_blank"
+                  rel="noreferrer"
+                  style={{ textDecoration: "none", color: "inherit" }}
+                >
+                  {ref.kind === "video" ? (
+                    <video src={ref.url || undefined} muted playsInline preload="metadata" />
+                  ) : (
+                    <img src={ref.url || undefined} alt={ref.name || "参考图"} />
+                  )}
+                  <div className="ref-body">
+                    <strong>
+                      {(ref.kind === "video" ? "视频" : "图片") +
+                        (detail.refs!.slice(0, i + 1).filter((r) => r.kind === ref.kind).length)} · {REF_ROLE_LABELS[ref.role] || ref.role}
+                    </strong>
+                    <span className="muted" style={{ wordBreak: "break-all" }}>{ref.name || "-"}</span>
+                  </div>
+                </a>
+              ))}
+            </div>
+          </div>
+        </>
+      ) : null}
+
       <div style={{ height: 16 }} />
 
       <div className="job-grid">

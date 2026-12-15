@@ -39,6 +39,10 @@ class SubmitRequest:
     seed: int | None = None
     watermark: bool | None = None
     references: list[Reference] = field(default_factory=list)
+    # 模型输入方式：any（不限）/ text（文生）/ image（图生，首尾帧）/ reference（参考生）
+    input_mode: str = "any"
+    # 同一逻辑任务的幂等键；自动重试复用，手动重试换新
+    idempotency_key: str | None = None
     extra: dict[str, Any] = field(default_factory=dict)
 
 
@@ -80,6 +84,8 @@ class ProviderError(Exception):
 
 class ProviderAdapter(ABC):
     protocol: str = ""
+    # 上传的参考视频怎么交给上游：public_url（需要 PUBLIC_BASE_URL）或 data_url（直接内嵌）
+    video_ref_transport: str = "public_url"
 
     def __init__(self, provider: ProviderConfig, http: Any) -> None:
         self.provider = provider
@@ -97,6 +103,15 @@ class ProviderAdapter(ABC):
     async def probe(self) -> dict[str, Any]:
         """低成本连通性检查，默认不创建真实任务。"""
         return {"ok": True, "message": "not implemented"}
+
+    def result_url(self, task_id: str, raw: dict[str, Any]) -> str | None:
+        """成功后视频的下载地址。"""
+        content = raw.get("content") or {}
+        return content.get("video_url") if isinstance(content, dict) else None
+
+    def download_headers(self) -> dict[str, str]:
+        """下载视频时附加的请求头；默认不带鉴权（预签名链接）。"""
+        return {}
 
     def headers(self) -> dict[str, str]:
         extra = self.provider.extra or {}

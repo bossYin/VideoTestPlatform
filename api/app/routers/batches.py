@@ -43,6 +43,32 @@ def _iso(value: datetime) -> str:
     return value.astimezone(timezone.utc).isoformat()
 
 
+def _ref_out(ref: dict) -> dict:
+    """jobs.refs_json 里的一项 → 前端可直接展示的素材信息。"""
+    url = f"/api/references/{ref['ref_id']}/file" if ref.get("ref_id") else ref.get("url")
+    return {
+        "key": ref.get("ref_id") or ref.get("url") or "",
+        "kind": ref.get("kind"),
+        "role": ref.get("role"),
+        "name": ref.get("name"),
+        "url": url,
+    }
+
+
+def _checks_out(inspection: Inspection | None) -> list[dict]:
+    if inspection is None:
+        return []
+    return [
+        {
+            "key": c.get("key"),
+            "level": c.get("level"),
+            "title": c.get("title"),
+            "detail": c.get("detail"),
+        }
+        for c in (inspection.checks_json or [])
+    ]
+
+
 def _batch_out(batch: Batch, created_by: str | None = None) -> dict:
     return {
         "id": batch.id,
@@ -160,7 +186,7 @@ async def get_batch(
 
     rows = (
         await session.execute(
-            select(Job, Provider.name, ProviderModel.alias)
+            select(Job, Provider.name, ProviderModel.alias, ProviderModel.price_unit)
             .join(Provider, Job.provider_id == Provider.id)
             .join(ProviderModel, Job.provider_model_id == ProviderModel.id)
             .where(Job.batch_id == batch_id)
@@ -168,7 +194,7 @@ async def get_batch(
         )
     ).all()
 
-    job_ids = [job.id for job, _provider, _model in rows]
+    job_ids = [job.id for job, _provider, _model, _unit in rows]
     asset_rows = (
         await session.scalars(select(Asset).where(Asset.job_id.in_(job_ids)))
     ).all() if job_ids else []
@@ -192,7 +218,10 @@ async def get_batch(
             "resolution": job.resolution,
             "seed": job.seed,
             "has_refs": bool(job.refs_json),
+            "refs": [_ref_out(r) for r in (job.refs_json or [])],
+            "checks": _checks_out(inspections_by_job.get(job.id)),
             "cost": job.cost,
+            "billing": price_unit,
             "latency_ms": job.latency_ms,
             "submitted_at": _iso(job.submitted_at) if job.submitted_at else None,
             "finished_at": _iso(job.finished_at) if job.finished_at else None,
@@ -212,11 +241,17 @@ async def get_batch(
                 else None
             ),
         }
-        for job, provider_name, model_alias in rows
+        for job, provider_name, model_alias, price_unit in rows
     ]
+
+    batch_refs: dict[str, dict] = {}
+    for job in jobs:
+        for ref in job["refs"]:
+            batch_refs.setdefault(ref["key"] + "|" + str(ref["role"]), ref)
 
     creator = await session.get(User, batch.created_by)
     return {
+        "refs": list(batch_refs.values()),
         "batch": _batch_out(batch, creator.username if creator else None),
         "summary": summary,
         "jobs": jobs,

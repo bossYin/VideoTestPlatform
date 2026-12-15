@@ -4,7 +4,9 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-Protocol = Literal["ark", "baidu_vod"]
+# 模型输入方式：any 不限 / text 文生 / image 图生（首尾帧）/ reference 参考生
+InputMode = Literal["any", "text", "image", "reference"]
+Protocol = Literal["ark", "baidu_vod", "openai_video"]
 
 
 class ProviderCreate(BaseModel):
@@ -56,11 +58,12 @@ class ModelCreate(BaseModel):
     upstream_model: str = Field(min_length=1, max_length=128)
     canonical_model: str | None = Field(default=None, max_length=64)
     price_per_run: float = Field(default=0, ge=0)
-    price_unit: Literal["run", "second"] = "run"
+    price_unit: Literal["run", "second", "token"] = "run"
     ratios: list[str] = Field(default_factory=lambda: ["16:9", "9:16", "1:1"])
     durations: list[int] = Field(default_factory=lambda: [5, 10])
     resolutions: list[str] = Field(default_factory=lambda: ["720p"])
     param_style: Literal["body", "prompt_suffix"] = "body"
+    input_mode: InputMode = "any"
     enabled: bool = True
 
 
@@ -69,9 +72,10 @@ class ModelUpdate(BaseModel):
     upstream_model: str | None = Field(default=None, min_length=1, max_length=128)
     canonical_model: str | None = Field(default=None, max_length=64)
     price_per_run: float | None = Field(default=None, ge=0)
-    price_unit: Literal["run", "second"] | None = None
+    price_unit: Literal["run", "second", "token"] | None = None
     ratios: list[str] | None = None
     durations: list[int] | None = None
     resolutions: list[str] | None = None
     param_style: Literal["body", "prompt_suffix"] | None = None
+    input_mode: InputMode | None = None
     enabled: bool | None = None

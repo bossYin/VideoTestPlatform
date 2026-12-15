@@ -98,6 +98,7 @@ def _model_out(model: ProviderModel) -> dict:
         "durations": model.durations_json,
         "resolutions": model.resolutions_json,
         "param_style": model.param_style,
+        "input_mode": model.input_mode or "any",
         "enabled": model.enabled,
     }
 
@@ -203,6 +204,8 @@ async def update_provider(
     if payload.timeout_s is not None:
         provider.timeout_s = payload.timeout_s
     if payload.enabled is not None:
+        if payload.enabled and not decrypt(provider.api_key_enc):
+            raise AppError("VALIDATION_ERROR", "请先点「编辑」填写 API Key，再启用该平台", 422)
         provider.enabled = payload.enabled
     _apply_extra(provider, payload)
 
@@ -302,6 +305,7 @@ async def create_model(
         durations_json=payload.durations,
         resolutions_json=payload.resolutions,
         param_style=payload.param_style,
+        input_mode=payload.input_mode,
         enabled=payload.enabled,
     )
     session.add(model)
@@ -334,6 +338,7 @@ async def update_model(
         "price_per_run",
         "price_unit",
         "param_style",
+        "input_mode",
         "enabled",
     ):
         value = getattr(payload, field)

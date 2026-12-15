@@ -417,7 +417,6 @@ async def run_inspection(session: AsyncSession, job: Job, asset: Asset) -> Inspe
     raw = job.raw_response_json or {}
     model = raw.get("model")
     model_row = await session.get(ProviderModel, job.provider_model_id)
-    content = raw.get("content") or {}
     if not model:
         checks.append(_check("response_fields", "warn", "响应字段", "响应未回显 model"))
     elif model_row is not None and model != model_row.upstream_model:
@@ -430,13 +429,12 @@ async def run_inspection(session: AsyncSession, job: Job, asset: Asset) -> Inspe
                 {"response_model": model, "requested": model_row.upstream_model},
             )
         )
-    elif not content.get("video_url"):
-        checks.append(_check("response_fields", "fail", "响应字段", "响应缺少 video_url"))
-    elif not raw.get("usage"):
-        checks.append(_check("response_fields", "warn", "响应字段", "响应未回传 usage"))
+    elif not raw.get("usage") and not raw.get("quote"):
+        checks.append(_check("response_fields", "warn", "响应字段", "响应未回传用量或报价"))
     else:
+        billed = "usage" if raw.get("usage") else f"报价 {raw.get('quote')} {raw.get('currency') or ''}".strip()
         checks.append(
-            _check("response_fields", "pass", "响应字段", "model 与 usage 均已回显")
+            _check("response_fields", "pass", "响应字段", f"model 与 {billed} 均已回显")
         )
 
     # 9. token billing vs delivered video
@@ -495,10 +493,23 @@ async def run_inspection(session: AsyncSession, job: Job, asset: Asset) -> Inspe
     claimed_height = RESOLUTION_HEIGHT.get(claimed_res)
     if claimed_height and asset.height and min(asset.width or 0, asset.height) != claimed_height:
         problems.append(f"声称 {claimed_res}，实际 {asset.width}x{asset.height}")
+    claimed_size = str(raw.get("size") or "")
+    if "x" in claimed_size and asset.width and asset.height:
+        try:
+            cw, ch = (int(v) for v in claimed_size.lower().split("x", 1))
+            if (cw, ch) != (asset.width, asset.height):
+                problems.append(f"声称 {claimed_size}，实际 {asset.width}x{asset.height}")
+        except ValueError:
+            pass
     claimed_fps = raw.get("framespersecond")
     if claimed_fps and asset.fps and abs(float(claimed_fps) - asset.fps) > 1:
         problems.append(f"声称 {claimed_fps}fps，实际 {asset.fps}fps")
-    claimed_duration = raw.get("duration")
+    claimed_duration = raw.get("duration") or raw.get("seconds")
+    if isinstance(claimed_duration, str):
+        try:
+            claimed_duration = float(claimed_duration.rstrip("s"))
+        except ValueError:
+            claimed_duration = None
     if claimed_duration and abs(float(claimed_duration) - duration_s) > THRESHOLDS["duration_warn"]:
         problems.append(f"声称 {claimed_duration}s，实际 {duration_s:.2f}s")
     if problems:

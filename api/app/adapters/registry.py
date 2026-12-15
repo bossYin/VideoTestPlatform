@@ -6,10 +6,13 @@ from .ark import DEFAULT_TASK_PATH, ArkCompatibleAdapter
 from .baidu import TASK_PATH as BAIDU_TASK_PATH
 from .baidu import BaiduVodAdapter
 from .base import ProviderAdapter, ProviderConfig
+from .openai_video import DEFAULT_TASK_PATH as OPENAI_VIDEO_PATH
+from .openai_video import OpenAIVideoAdapter
 
 ADAPTERS: dict[str, type[ProviderAdapter]] = {
     "ark": ArkCompatibleAdapter,
     "baidu_vod": BaiduVodAdapter,
+    "openai_video": OpenAIVideoAdapter,
 }
 
 # 给设置页用的协议说明；supports_* 是默认能力，平台上可以单独覆盖。
@@ -35,6 +38,17 @@ PROTOCOLS: list[dict[str, Any]] = [
         "supports_image_ref": False,
         "supports_video_ref": False,
         "notice": "百度智能云暂不支持参考图 / 参考视频，只能文生视频。",
+    },
+    {
+        "key": "openai_video",
+        "label": "OpenAI 视频格式（/v1/videos）",
+        "description": "TeamoRouter 等用 POST /v1/videos 创建、GET /v1/videos/{id} 查询的中转选这个。参考素材直接内嵌，不需要公网地址。",
+        "default_base_url": "https://api.teamorouter.ai",
+        "default_task_path": OPENAI_VIDEO_PATH,
+        "task_path_editable": True,
+        "supports_image_ref": True,
+        "supports_video_ref": True,
+        "notice": "",
     },
 ]
 
@@ -62,6 +76,10 @@ def capabilities(protocol: str, extra: dict[str, Any] | None) -> dict[str, Any]:
         "supports_video_ref": bool(pick("supports_video_ref")),
         "notice": str(extra.get("notice") or info["notice"] or ""),
     }
+
+
+def adapter_class(protocol: str) -> type[ProviderAdapter]:
+    return ADAPTERS.get(protocol, ArkCompatibleAdapter)
 
 
 def build_adapter(provider: ProviderConfig, http: Any) -> ProviderAdapter:

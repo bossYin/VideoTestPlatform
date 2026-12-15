@@ -69,6 +69,10 @@ def extract_error(resp: httpx.Response) -> tuple[str, str, bool]:
         return code, message, retryable
     if resp.status_code in (401, 403):
         return "PROVIDER_AUTH", message, False
+    if resp.status_code == 402:
+        return "PROVIDER_QUOTA", message or "余额不足", False
+    if resp.status_code == 413:
+        return "PROVIDER_PARAMETER", "请求体过大（参考素材太大），请压缩后重试", False
     if resp.status_code == 404:
         return "PROVIDER_TASK_NOT_FOUND", message, False
     if resp.status_code == 429:

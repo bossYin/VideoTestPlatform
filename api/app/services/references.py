@@ -89,13 +89,6 @@ async def normalize_refs(
             if ref_file is None:
                 raise AppError("VALIDATION_ERROR", "参考素材不存在或已过期，请重新上传", 422)
             kind = ref_file.kind
-            if kind == "video" and not settings.public_base_url.strip():
-                raise AppError(
-                    "VALIDATION_ERROR",
-                    "上传的参考视频需要上游能访问到：请管理员配置 PUBLIC_BASE_URL，"
-                    "或改为粘贴视频的公网链接",
-                    422,
-                )
             entry: dict[str, Any] = {"kind": kind, "ref_id": ref_id, "name": ref_file.filename}
         elif url:
             if not _is_http(url):
@@ -134,10 +127,19 @@ async def normalize_refs(
     return out
 
 
+def has_uploaded_video(refs: list[dict[str, Any]]) -> bool:
+    return any(r["kind"] == "video" and r.get("ref_id") for r in refs)
+
+
 async def resolve_refs(
-    session: AsyncSession, refs: list[dict[str, Any]] | None
+    session: AsyncSession,
+    refs: list[dict[str, Any]] | None,
+    video_as_data_url: bool = False,
 ) -> list[Reference]:
-    """提交前把 refs_json 转成上游可访问的地址：图片转 data URL，视频用公网签名链接。"""
+    """提交前把 refs_json 转成上游可访问的地址。
+
+    图片一律转 data URL；上传的视频按平台能力，转 data URL 或公网签名链接。
+    """
     result: list[Reference] = []
     for item in refs or []:
         kind = item["kind"]
@@ -148,7 +150,7 @@ async def resolve_refs(
         ref_file = await session.get(RefFile, item.get("ref_id"))
         if ref_file is None:
             raise AppError("VALIDATION_ERROR", "参考素材文件已不存在", 422)
-        if kind == "image":
+        if kind == "image" or video_as_data_url:
             data = abs_path(ref_file.rel_path).read_bytes()
             encoded = base64.b64encode(data).decode("ascii")
             result.append(

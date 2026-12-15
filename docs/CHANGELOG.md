@@ -4,6 +4,53 @@
 
 ---
 
+## 2026-12-15 · 只显示计费方式、任务墙参考素材、对比页检测总结
+
+**状态**：完成（页面效果待登录后目测）
+
+- 去掉工作台、设置、对比页上的金额，只显示计费方式（按 token / 按秒 / 按条）；TeamoRouter Flex 设为按秒、Basic 设为按 token。
+- 批次详情接口新增 refs（本批参考素材）和每条任务的 checks（检测明细）。
+- 任务墙进度条下显示本批参考素材，编号与提示词里的 @图片N / @视频N 对应。
+- 对比页新增「检测总结」：结论、一句话总结、异常项、已通过项；跳过或样本不足的检查单列为「未检测」，不算作通过。
+
+---
+
+## 2026-12-15 · 接入 TeamoRouter、按 token 预估成本
+
+**状态**：完成（TeamoRouter 待管理员填 key 后真实出片验证）
+
+**改动文件**
+
+- api/app/adapters/openai_video.py（新增）、base.py、ark.py、registry.py
+- api/app/services/pricing.py（新增）、batch_service.py、references.py、runner.py、downloader.py
+- api/app/models/orm.py（provider_models.input_mode、jobs.idem_key）、core/db.py
+- api/app/schemas/providers.py、routers/providers.py、routers/jobs.py、inspector/pipeline.py
+- web/lib/api.ts、web/app/workbench/page.tsx、web/components/settings/models-panel.tsx
+
+**做了什么**
+
+- 新协议「OpenAI 视频格式（/v1/videos）」：文生 / 图生用 seconds + size，图生首帧用 input_reference；参考生用 duration + resolution + aspect_ratio + reference_image_urls / reference_video_urls。参考图和视频都以 data URL 内嵌，不需要公网地址。创建带 Idempotency-Key（jobs.idem_key，自动重试复用，手动重试换新）。成片从 /v1/videos/{id}/content 带鉴权下载，跨域跳转不转发鉴权头。连通测试查 /v1/models?type=video，不扣费。
+- 模型新增「输入方式」：不限 / 文生 / 图生 / 参考生。提交时按模型校验素材，工作台在模型卡片上提示缺什么；选了参考生模型时提示用 @图片1、@视频1 编号。
+- 写入 TeamoRouter 平台与指南中的 10 个模型（2.5 / 2.0 × Flex / Basic × 文生 / 图生 / 参考生），密钥为空、平台停用；没有密钥时不能启用。
+- 检测：响应字段改为接受 usage 或 quote；规格一致性支持 size（宽x高）和 seconds。
+- 成本预估新增「按 token 计价」：token ≈ 短边² × 16/9 × 24 × 时长 ÷ 1024，随时长和分辨率变化；百度模型改为 37.04 元 / 百万 token（与原 720p 5s ¥4 等价）。
+- 错误码：402 → 余额不足，413 → 请求体过大。
+
+**验证（真实回显）**
+
+- 本机直连 https://api.teamorouter.ai/v1/models 未带 key 返回 401，无需代理。
+- Mock 服务测试：三种模式请求体与指南一致，Idempotency-Key 透传；completed → succeeded，failed 读出 error.code；302 到其他域名下载时鉴权头未被转发；402 → PROVIDER_QUOTA。
+- 模式校验 7 组用例全部符合预期。
+- tsc 无报错；设置页显示 TeamoRouter「未配置 / 停用」。
+
+**说明**
+
+- 指南未提到 seed 字段，Teamo 请求不带种子，「各平台相同种子」对它不生效。
+- 4k 档未接入；Teamo 价格以每单 quote（美元）为准，模型单价先填 0，需要管理员补。
+- 标准模型名按 seedance-2.5-flex 等填写，与百度「2.0 Fast」是否同一模型未确认，没有对齐。
+
+---
+
 ## 2026-12-14 · 平台配置化、参考素材、反掺水检测、调度修正
 
 **状态**：完成

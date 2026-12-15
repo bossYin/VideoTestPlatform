@@ -22,7 +22,9 @@ from ..models.orm import (
     User,
 )
 from ..schemas.jobs import ReviewIn
+from ..adapters.registry import build_adapter
 from ..services.downloader import fetch_asset
+from ..services.provider_config import to_config
 
 router = APIRouter()
 
@@ -134,6 +136,7 @@ async def retry_job(
 
     job.status = "pending"
     job.provider_task_id = None
+    job.idem_key = None
     job.error_code = None
     job.error_msg = None
     job.worker_id = None
@@ -162,13 +165,21 @@ async def fetch_job_asset(
         raise AppError("NOT_FOUND", "任务不存在", 404)
 
     raw = job.raw_response_json or {}
-    video_url = (raw.get("content") or {}).get("video_url")
-    if not video_url:
-        raise AppError("VALIDATION_ERROR", "该任务没有可用的 video_url", 422)
+    provider = await session.get(Provider, job.provider_id)
+    if provider is None:
+        raise AppError("NOT_FOUND", "平台不存在", 404)
 
     try:
         async with httpx.AsyncClient() as http:
-            asset = await fetch_asset(http, session, job, video_url)
+            adapter = build_adapter(to_config(provider), http)
+            video_url = adapter.result_url(job.provider_task_id or "", raw)
+            if not video_url:
+                raise AppError("VALIDATION_ERROR", "该任务没有可用的视频地址", 422)
+            asset = await fetch_asset(
+                http, session, job, video_url, adapter.download_headers()
+            )
+    except AppError:
+        raise
     except Exception as exc:  # noqa: BLE001
         raise AppError("ASSET_DOWNLOAD_FAILED", str(exc) or type(exc).__name__, 502) from exc
 

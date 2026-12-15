@@ -148,3 +148,11 @@ input[type="number"], input[type="url"] {
   width: 100%; border: 1px solid #d1d5db; border-radius: 8px; padding: 9px 11px; font-size: 14px; font-family: inherit; background: #fff;
 }
 .checkbox { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; cursor: pointer; margin-right: 16px; }
+
+.check-summary { border: 1px solid #e5e7eb; border-radius: 10px; padding: 12px; font-size: 13px; background: #fafafa; min-width: 0; }
+.check-summary-text { padding: 8px 10px; border-radius: 8px; background: #ecfdf5; color: #065f46; margin-bottom: 8px; line-height: 1.5; }
+.check-summary-text.warn { background: #fffbeb; color: #92400e; }
+.check-summary-text.bad { background: #fef2f2; color: #991b1b; }
+.check-line { display: flex; gap: 6px; align-items: baseline; line-height: 1.5; margin: 3px 0; word-break: break-all; }
+.check-line .level-dot { flex: none; position: relative; top: -1px; }
+.check-group { margin-top: 8px; font-size: 12px; }

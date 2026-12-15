@@ -2,7 +2,9 @@
 
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
-import { api, ApiError, BatchDetail, formatMs } from "../../lib/api";
+import { api, ApiError, BatchDetail, BILLING_LABELS, formatMs, summarizeChecks } from "../../lib/api";
+
+const VERDICT_LABELS: Record<string, string> = { green: "绿", yellow: "黄", red: "红" };
 
 function CompareInner() {
   const search = useSearchParams();
@@ -229,6 +231,68 @@ function CompareInner() {
 
       <div style={{ height: 16 }} />
 
+      {chosen.length > 0 ? (
+        <div className="card">
+          <div className="section-title">检测总结</div>
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(" + chosen.length + ", minmax(0, 1fr))",
+              gap: 12,
+            }}
+          >
+            {chosen.map((job) => {
+              const sum = summarizeChecks(job.checks);
+              return (
+                <div className="check-summary" key={job.id}>
+                  <div style={{ fontWeight: 600, marginBottom: 4 }}>
+                    {job.provider} · {job.model}
+                  </div>
+                  <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 6 }}>
+                    {job.verdict ? <span className={"level-dot dot-" + job.verdict} /> : null}
+                    <span>
+                      {job.verdict ? "结论 " + (VERDICT_LABELS[job.verdict] || job.verdict) : "未检测"}
+                      {job.score != null ? " · " + job.score + " 分" : ""}
+                    </span>
+                  </div>
+                  <div className={"check-summary-text" + (sum.fail.length ? " bad" : sum.warn.length ? " warn" : "")}>
+                    {sum.text}
+                  </div>
+                  {[...sum.fail, ...sum.warn].map((c) => (
+                    <div className="check-line" key={c.key}>
+                      <span className={"level-dot dot-" + c.level} />
+                      <span>
+                        <strong>{c.title}</strong>：{c.detail}
+                      </span>
+                    </div>
+                  ))}
+                  {sum.passed.length ? (
+                    <div className="check-group">
+                      <div className="muted">已通过</div>
+                      {sum.passed.map((c) => (
+                        <div className="check-line" key={c.key}>
+                          <span className="level-dot dot-pass" />
+                          <span>
+                            {c.title}：{c.detail}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  ) : null}
+                  {sum.skipped.length ? (
+                    <div className="check-group muted">
+                      未检测：{sum.skipped.map((c) => c.title).join("、")}
+                    </div>
+                  ) : null}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      ) : null}
+
+      <div style={{ height: 16 }} />
+
       <div className="card">
         <div className="section-title">元数据对比</div>
         <table className="meta-table">
@@ -240,7 +304,7 @@ function CompareInner() {
               <th>时长</th>
               <th>分辨率</th>
               <th>耗时</th>
-              <th>成本</th>
+              <th>计费方式</th>
             </tr>
           </thead>
           <tbody>
@@ -252,7 +316,7 @@ function CompareInner() {
                 <td>{job.duration}s</td>
                 <td>{job.resolution || "-"}</td>
                 <td>{formatMs(job.latency_ms)}</td>
-                <td>{job.cost == null ? "-" : "¥" + job.cost.toFixed(2)}</td>
+                <td>{job.billing ? BILLING_LABELS[job.billing] : "-"}</td>
               </tr>
             ))}
           </tbody>

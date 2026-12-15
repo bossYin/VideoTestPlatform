@@ -6,10 +6,13 @@ import {
   api,
   ApiError,
   formatMs,
+  INPUT_MODE_LABELS,
   ModelInfo,
+  modeIssue,
   Provider,
   REF_ROLE_LABELS,
   RefFile,
+  BILLING_LABELS,
   upload,
 } from "../../lib/api";
 
@@ -203,10 +206,6 @@ export default function WorkbenchPage() {
   }, [resolutionOptions, resolution]);
 
   const jobCount = chosen.length * count;
-  const estimatedCost = chosen.reduce((sum, item) => {
-    const unit = item.price_unit === "second" ? item.price_per_run * duration : item.price_per_run;
-    return sum + unit * count;
-  }, 0);
   const estimate = useMemo(() => {
     let seconds = 0;
     let samples = 0;
@@ -253,7 +252,19 @@ export default function WorkbenchPage() {
   }
 
 
+  const refRoles = refs.map((item) => item.role);
+
   async function submit() {
+    const issues = chosen
+      .map((model) => {
+        const issue = modeIssue(model.input_mode || "any", refRoles);
+        return issue ? model.alias + "：" + issue : "";
+      })
+      .filter(Boolean);
+    if (issues.length) {
+      setError(issues.join("；"));
+      return;
+    }
     if (!prompt.trim()) {
       setError("请填写提示词");
       return;
@@ -378,9 +389,15 @@ export default function WorkbenchPage() {
                       <span>
                         {model.alias}
                         <span className="muted"> · {provider.name}</span>
+                        {model.input_mode && model.input_mode !== "any" ? (
+                          <span className="muted"> · {INPUT_MODE_LABELS[model.input_mode]}</span>
+                        ) : null}
+                        {selectedModels.includes(model.id) && modeIssue(model.input_mode || "any", refRoles) ? (
+                          <span className="chip-note">{modeIssue(model.input_mode || "any", refRoles)}</span>
+                        ) : null}
                       </span>
                       <span className="muted" style={{ whiteSpace: "nowrap", marginLeft: 8 }}>
-                        ¥{model.price_per_run}
+                        {BILLING_LABELS[model.price_unit] || model.price_unit}
                       </span>
                     </div>
                   ))
@@ -475,6 +492,11 @@ export default function WorkbenchPage() {
                       </div>
                     </div>
                   ))}
+                </div>
+              ) : null}
+              {chosen.some((m) => m.input_mode === "reference") && refs.length ? (
+                <div className="notice">
+                  参考生模型：在提示词里用 @图片1、@视频1 这样的编号指代素材（图片、视频各自按添加顺序从 1 编号），并写清楚每份素材保留什么、改什么。
                 </div>
               ) : null}
               {refs.some((item) => item.role === "first_frame" || item.role === "last_frame") ? (
@@ -573,8 +595,12 @@ export default function WorkbenchPage() {
                 : "历史样本不足，按 5 分钟/波估算"}
             </p>
             <div className="estimate-row">
-              <span>预估成本</span>
-              <strong>¥{estimatedCost.toFixed(2)}</strong>
+              <span>计费方式</span>
+              <strong>
+                {chosen.length
+                  ? Array.from(new Set(chosen.map((m) => BILLING_LABELS[m.price_unit] || m.price_unit))).join(" / ")
+                  : "-"}
+              </strong>
             </div>
             <button
               className="btn btn-primary"

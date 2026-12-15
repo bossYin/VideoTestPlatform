@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import time
+import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
@@ -167,8 +168,15 @@ async def run_job(claim: Claim, http: httpx.AsyncClient, sem: asyncio.Semaphore)
             adapter = build_adapter(to_config(provider), http)
 
             if not job.provider_task_id:
+                if not job.idem_key:
+                    job.idem_key = str(uuid.uuid4())
+                    await session.commit()
                 try:
-                    references = await resolve_refs(session, job.refs_json)
+                    references = await resolve_refs(
+                        session,
+                        job.refs_json,
+                        video_as_data_url=adapter.video_ref_transport == "data_url",
+                    )
                 except AppError as exc:
                     await _finish_with_error(
                         session, job, "REFERENCE_INVALID", exc.message, False
@@ -187,6 +195,8 @@ async def run_job(claim: Claim, http: httpx.AsyncClient, sem: asyncio.Semaphore)
                     resolution=job.resolution or None,
                     seed=job.seed,
                     references=references,
+                    input_mode=model.input_mode or "any",
+                    idempotency_key=job.idem_key,
                 )
                 try:
                     result = await adapter.submit(request)
@@ -268,7 +278,9 @@ async def run_job(claim: Claim, http: httpx.AsyncClient, sem: asyncio.Semaphore)
                 job.raw_response_json = poll.raw
 
                 if poll.state == "succeeded":
-                    video_url = (poll.raw.get("content") or {}).get("video_url")
+                    video_url = poll.video_url or adapter.result_url(
+                        job.provider_task_id or "", poll.raw
+                    )
                     if not video_url:
                         await _finish_with_error(
                             session,
@@ -295,7 +307,9 @@ async def run_job(claim: Claim, http: httpx.AsyncClient, sem: asyncio.Semaphore)
                     asset = None
                     for attempt in range(3):
                         try:
-                            asset = await fetch_asset(http, session, job, video_url)
+                            asset = await fetch_asset(
+                                http, session, job, video_url, adapter.download_headers()
+                            )
                             break
                         except Exception as exc:  # noqa: BLE001
                             message = (

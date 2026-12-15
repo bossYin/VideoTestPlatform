@@ -76,6 +76,8 @@ class ProviderModel(Base):
     durations_json: Mapped[list[int]] = mapped_column(JSON, default=list)
     resolutions_json: Mapped[list[str]] = mapped_column(JSON, default=list)
     param_style: Mapped[str] = mapped_column(String(16), default="body")
+    # 模型输入方式：any / text / image / reference
+    input_mode: Mapped[str] = mapped_column(String(16), default="any")
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
 
     provider: Mapped[Provider] = relationship(back_populates="models")
@@ -142,6 +144,8 @@ class Job(Base):
     idx: Mapped[int] = mapped_column(Integer, default=0)
     status: Mapped[str] = mapped_column(String(16), default="pending")
     provider_task_id: Mapped[str | None] = mapped_column(String(128), nullable=True, index=True)
+    # 创建任务的幂等键：自动重试复用，手动重试清空重新生成
+    idem_key: Mapped[str | None] = mapped_column(String(64), nullable=True)
     error_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
     error_msg: Mapped[str | None] = mapped_column(Text, nullable=True)
     retry_count: Mapped[int] = mapped_column(Integer, default=0)

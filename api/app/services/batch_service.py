@@ -10,9 +10,28 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..core.errors import AppError
 from ..core.security import new_id
 from ..models.orm import Batch, Job, Provider, ProviderModel, User
-from ..adapters.registry import capabilities
+from ..adapters.registry import adapter_class, capabilities
+from ..core.config import settings
 from ..schemas.batches import BatchCreate
-from .references import normalize_refs
+from .pricing import unit_cost
+from .references import has_uploaded_video, normalize_refs
+
+MODE_LABELS = {"text": "文生视频", "image": "图生视频", "reference": "参考生视频"}
+
+
+def _check_mode(alias: str, mode: str, refs: list[dict]) -> None:
+    """按模型的输入方式校验参考素材。"""
+    if mode == "text" and refs:
+        raise _fail(f"模型 {alias} 是文生视频模型，不能带参考素材；请换参考生 / 图生模型或去掉素材")
+    if mode == "image":
+        frames = [r for r in refs if r["role"] in ("first_frame", "last_frame")]
+        if not frames or len(frames) != len(refs):
+            raise _fail(f"模型 {alias} 是图生视频模型：需要且只能用首帧 / 尾帧图")
+    if mode == "reference":
+        if not refs:
+            raise _fail(f"模型 {alias} 是参考生视频模型，需要至少一个参考图或参考视频")
+        if any(r["role"] in ("first_frame", "last_frame") for r in refs):
+            raise _fail(f"模型 {alias} 是参考生视频模型，素材用途请选「参考图」")
 
 WAVE_SECONDS = 300
 ESTIMATE_OVERHEAD = 60
@@ -112,6 +131,15 @@ async def create_batch(
             raise _fail(f"平台 {provider.name} 不支持参考图，请取消勾选该平台或去掉参考图")
         if need_video and not caps["supports_video_ref"]:
             raise _fail(f"平台 {provider.name} 不支持参考视频，请取消勾选该平台或去掉参考视频")
+        if (
+            has_uploaded_video(refs)
+            and adapter_class(provider.protocol).video_ref_transport == "public_url"
+            and not settings.public_base_url.strip()
+        ):
+            raise _fail(
+                f"平台 {provider.name} 需要能从公网下载参考视频：请管理员配置 PUBLIC_BASE_URL，"
+                "或改为粘贴视频的公网链接"
+            )
 
         for model_id in dict.fromkeys(target.model_ids):
             if (target.provider_id, model_id) in seen:
@@ -125,6 +153,7 @@ async def create_batch(
                 raise _fail(f"模型 {model.alias} 不属于平台 {provider.name}")
             if not model.enabled:
                 raise _fail(f"模型 {model.alias} 已停用")
+            _check_mode(model.alias, model.input_mode or "any", refs)
 
             ratios = model.ratios_json or []
             if ratios and payload.ratio not in ratios:
@@ -146,12 +175,10 @@ async def create_batch(
             else:
                 resolution = resolutions[0] if resolutions else ""
 
-            unit_cost = (
-                model.price_per_run
-                if model.price_unit == "run"
-                else model.price_per_run * payload.duration
+            cost = unit_cost(
+                model.price_per_run, model.price_unit, payload.duration, resolution
             )
-            plans.append(Plan(provider, model, resolution, unit_cost))
+            plans.append(Plan(provider, model, resolution, cost))
 
     batch_id = new_id("b")
     prompt_hash = _prompt_hash(payload.prompt, refs)

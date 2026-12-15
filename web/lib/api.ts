@@ -35,13 +35,37 @@ export type ModelInfo = {
   upstream_model: string;
   canonical_model: string;
   price_per_run: number;
-  price_unit: "run" | "second";
+  price_unit: PriceUnit;
   ratios: string[];
   durations: number[];
   resolutions: string[];
   param_style: string;
+  input_mode: InputMode;
   enabled: boolean;
 };
+
+export type InputMode = "any" | "text" | "image" | "reference";
+
+export const INPUT_MODE_LABELS: Record<InputMode, string> = {
+  any: "不限",
+  text: "文生视频",
+  image: "图生视频",
+  reference: "参考生视频",
+};
+
+/** 按模型输入方式检查当前参考素材，返回问题说明；没问题返回空串。 */
+export function modeIssue(mode: InputMode, roles: string[]): string {
+  if (mode === "text" && roles.length) return "文生模型，不能带参考素材";
+  if (mode === "image") {
+    const frames = roles.filter((r) => r === "first_frame" || r === "last_frame");
+    if (!frames.length || frames.length !== roles.length) return "图生模型，需要首帧图";
+  }
+  if (mode === "reference") {
+    if (!roles.length) return "参考生模型，需要上传参考图或视频";
+    if (roles.some((r) => r === "first_frame" || r === "last_frame")) return "参考生模型，素材用途请选「参考图」";
+  }
+  return "";
+}
 
 export type ProtocolInfo = {
   key: string;
@@ -78,6 +102,7 @@ export type JobRow = {
   seed: number | null;
   has_refs?: boolean;
   cost: number | null;
+  billing?: PriceUnit;
   latency_ms: number | null;
   error_code: string | null;
   error_msg: string | null;
@@ -88,7 +113,52 @@ export type JobRow = {
   thumb_url: string | null;
   verdict: string | null;
   score: number | null;
+  refs?: BatchRef[];
+  checks?: CheckBrief[];
 };
+
+export type BatchRef = {
+  key: string;
+  kind: "image" | "video" | string;
+  role: string;
+  name: string | null;
+  url: string | null;
+};
+
+export type CheckBrief = {
+  key: string;
+  level: "pass" | "warn" | "fail";
+  title: string;
+  detail: string;
+};
+
+/** 检测项里「通过」但实际是跳过/样本不足的，单独算作“未检测”，避免误读为已验证。 */
+export function isSkipped(check: CheckBrief): boolean {
+  return check.level === "pass" && /跳过|仅记录|不足|未配置/.test(check.detail || "");
+}
+
+export type CheckSummary = {
+  fail: CheckBrief[];
+  warn: CheckBrief[];
+  passed: CheckBrief[];
+  skipped: CheckBrief[];
+  text: string;
+};
+
+export function summarizeChecks(checks: CheckBrief[] | undefined): CheckSummary {
+  const list = checks || [];
+  const fail = list.filter((c) => c.level === "fail");
+  const warn = list.filter((c) => c.level === "warn");
+  const skipped = list.filter(isSkipped);
+  const passed = list.filter((c) => c.level === "pass" && !isSkipped(c));
+  let text: string;
+  if (list.length === 0) text = "还没有检测结果";
+  else if (fail.length) text = "发现 " + fail.length + " 项异常：" + fail.map((c) => c.title).join("、");
+  else if (warn.length) text = "无明显异常，" + warn.length + " 项需留意：" + warn.map((c) => c.title).join("、");
+  else text = "已验证 " + passed.length + " 项均正常";
+  if (list.length && skipped.length) text += "；" + skipped.length + " 项因样本不足或未配置未检测";
+  return { fail, warn, passed, skipped, text };
+}
 
 export type InspectionCheck = {
   key: string;
@@ -153,6 +223,7 @@ export type BatchDetail = {
   };
   summary: Record<string, number>;
   jobs: JobRow[];
+  refs?: BatchRef[];
 };
 
 export class ApiError extends Error {
@@ -226,6 +297,40 @@ export const REF_ROLE_LABELS: Record<string, string> = {
   reference_image: "参考图",
   reference_video: "参考视频",
 };
+
+export type PriceUnit = "run" | "second" | "token";
+
+export const BILLING_LABELS: Record<PriceUnit, string> = {
+  run: "按条计费",
+  second: "按秒计费",
+  token: "按 token 计费",
+};
+
+export const PRICE_UNIT_LABELS: Record<PriceUnit, string> = {
+  run: "条",
+  second: "秒",
+  token: "百万 token",
+};
+
+const SHORT_SIDE: Record<string, number> = { "480p": 480, "720p": 720, "1080p": 1080 };
+
+/** Seedance 计费 token 估算：宽×高×24fps×时长÷1024，各比例像素面积按同档 16:9 计。 */
+export function estimateTokens(resolution: string, duration: number): number {
+  const short = SHORT_SIDE[resolution] || 720;
+  return Math.floor((short * short * 16) / 9 * 24 * duration / 1024);
+}
+
+/** 单条视频预估成本，与后端 services/pricing.py 保持一致。 */
+export function unitCost(
+  price: number,
+  unit: PriceUnit,
+  duration: number,
+  resolution: string
+): number {
+  if (unit === "second") return price * duration;
+  if (unit === "token") return (price * estimateTokens(resolution, duration)) / 1_000_000;
+  return price;
+}
 
 export function statusLabel(status: string): string {
   const map: Record<string, string> = {

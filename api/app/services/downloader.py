@@ -20,7 +20,11 @@ class DownloadError(Exception):
 
 
 async def fetch_asset(
-    http: httpx.AsyncClient, session: AsyncSession, job: Job, url: str
+    http: httpx.AsyncClient,
+    session: AsyncSession,
+    job: Job,
+    url: str,
+    headers: dict[str, str] | None = None,
 ) -> Asset:
     day = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     rel = rel_video(job.id, day)
@@ -34,7 +38,11 @@ async def fetch_asset(
 
     try:
         async with http.stream(
-            "GET", url, timeout=httpx.Timeout(180.0), follow_redirects=True
+            "GET",
+            url,
+            headers=headers or None,
+            timeout=httpx.Timeout(180.0),
+            follow_redirects=True,  # 跨域跳转时 httpx 会去掉 Authorization
         ) as response:
             if response.status_code >= 300:
                 raise DownloadError(f"下载失败 HTTP {response.status_code}")

@@ -29,10 +29,10 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="shell" style={{ maxWidth: 420, paddingTop: 96 }}>
-      <div className="card">
+    <div className="login-wrap">
+      <div className="card login-card">
         <h1 className="title">视频生成测试平台</h1>
-        <p className="muted" style={{ marginBottom: 20 }}>
+        <p className="muted" style={{ margin: "0 0 24px" }}>
           请使用管理员分配的账号登录
         </p>
         {error ? <div className="alert alert-error">{error}</div> : null}
@@ -55,7 +55,7 @@ export default function LoginPage() {
               autoComplete="current-password"
             />
           </div>
-          <button className="btn btn-primary" style={{ width: "100%" }} disabled={loading}>
+          <button className="btn btn-primary btn-block" style={{ marginTop: 4, padding: "10px 14px" }} disabled={loading}>
             {loading ? "登录中…" : "登录"}
           </button>
         </form>

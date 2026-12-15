@@ -57,8 +57,8 @@ export default function TopNav() {
           设置
         </Link>
         <span className="nav-spacer" />
-        {user ? <span className="muted">{user.display_name || user.username}</span> : null}
-        <button className="btn" onClick={logout}>
+        {user ? <span className="muted nav-user">{user.display_name || user.username}</span> : null}
+        <button className="btn btn-sm" onClick={logout}>
           退出
         </button>
       </div>

@@ -132,10 +132,10 @@ function CompareInner() {
     <div className="shell">
       <div className="topbar">
         <div>
-          <div className="brand">对比 · {detail.batch.name}</div>
+          <h1 className="title">对比 · {detail.batch.name}</h1>
           <div className="muted">已选 {chosen.length} / 4，最多同时对比 4 条</div>
         </div>
-        <div className="row-actions">
+        <div className="topbar-actions">
           <a className="btn" href={"/api/batches/" + batchId + "/export.xlsx"}>
             导出 Excel
           </a>
@@ -147,7 +147,7 @@ function CompareInner() {
 
       <div className="card">
         <div className="section-title">选择视频</div>
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        <div className="chip-row">
           {readyJobs.map((job) => (
             <span
               key={job.id}
@@ -202,7 +202,7 @@ function CompareInner() {
             step={0.01}
             value={time}
             onChange={(event) => seekAll(Number(event.target.value))}
-            style={{ width: "100%", marginBottom: 12 }}
+            className="seek"
           />
 
           <div className="compare-grid" data-count={chosen.length}>
@@ -240,17 +240,14 @@ function CompareInner() {
         <div className="card">
           <div className="section-title">检测总结</div>
           <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "repeat(" + chosen.length + ", minmax(0, 1fr))",
-              gap: 12,
-            }}
+            className="summary-grid"
+            style={{ gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))" }}
           >
             {chosen.map((job) => {
               const sum = summarizeChecks(job.checks);
               return (
                 <div className="check-summary" key={job.id}>
-                  <div style={{ fontWeight: 600, marginBottom: 4 }}>
+                  <div className="check-summary-head">
                     {job.provider} · {job.model}
                   </div>
                   <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 6 }}>
@@ -300,6 +297,7 @@ function CompareInner() {
 
       <div className="card">
         <div className="section-title">元数据对比</div>
+        <div className="table-wrap">
         <table className="meta-table">
           <thead>
             <tr>
@@ -326,6 +324,7 @@ function CompareInner() {
             ))}
           </tbody>
         </table>
+        </div>
       </div>
     </div>
   );

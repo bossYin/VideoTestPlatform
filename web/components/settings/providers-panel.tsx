@@ -270,7 +270,7 @@ export default function ProvidersPanel({ onChanged }: { onChanged?: () => void }
             </div>
             <div className="field full">
               <label>支持的参考素材</label>
-              <label className="checkbox" style={{ display: "inline-flex", fontWeight: 400 }}>
+              <label className="checkbox" style={{ fontWeight: 500 }}>
                 <input
                   type="checkbox"
                   checked={form.supports_image_ref}
@@ -278,7 +278,7 @@ export default function ProvidersPanel({ onChanged }: { onChanged?: () => void }
                 />
                 参考图 / 首尾帧
               </label>
-              <label className="checkbox" style={{ display: "inline-flex", fontWeight: 400 }}>
+              <label className="checkbox" style={{ fontWeight: 500 }}>
                 <input
                   type="checkbox"
                   checked={form.supports_video_ref}
@@ -339,6 +339,7 @@ export default function ProvidersPanel({ onChanged }: { onChanged?: () => void }
       )}
 
       <div className="card" style={{ marginTop: 16 }}>
+        <div className="table-wrap">
         <table className="list-table">
           <thead>
             <tr>
@@ -359,7 +360,7 @@ export default function ProvidersPanel({ onChanged }: { onChanged?: () => void }
                   <div className="hint">{item.base_url}</div>
                 </td>
                 <td>{item.protocol_label}</td>
-                <td>{item.has_key ? "尾号 " + item.api_key_tail : <span style={{ color: "#b91c1c" }}>未配置</span>}</td>
+                <td>{item.has_key ? "尾号 " + item.api_key_tail : <span className="badge badge-bad">未配置</span>}</td>
                 <td>
                   {item.concurrency} / {item.timeout_s}s
                 </td>
@@ -395,6 +396,7 @@ export default function ProvidersPanel({ onChanged }: { onChanged?: () => void }
             ) : null}
           </tbody>
         </table>
+        </div>
       </div>
     </div>
   );

@@ -244,7 +244,7 @@ export default function ModelsPanel({ version }: { version: number }) {
             </div>
             <div className="field full">
               <label>支持的比例</label>
-              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              <div className="chip-row">
                 {RATIOS.map((value) => (
                   <span
                     key={value}
@@ -258,7 +258,7 @@ export default function ModelsPanel({ version }: { version: number }) {
             </div>
             <div className="field full">
               <label>支持的时长（秒）</label>
-              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              <div className="chip-row">
                 {DURATIONS.map((value) => (
                   <span
                     key={value}
@@ -272,7 +272,7 @@ export default function ModelsPanel({ version }: { version: number }) {
             </div>
             <div className="field full">
               <label>支持的分辨率</label>
-              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              <div className="chip-row">
                 {RESOLUTIONS.map((value) => (
                   <span
                     key={value}
@@ -303,6 +303,7 @@ export default function ModelsPanel({ version }: { version: number }) {
       ) : null}
 
       <div className="card">
+        <div className="table-wrap">
         <table className="list-table">
           <thead>
             <tr>
@@ -328,7 +329,7 @@ export default function ModelsPanel({ version }: { version: number }) {
                   ) : null}
                 </td>
                 <td>{m.canonical_model}</td>
-                <td>
+                <td style={{ whiteSpace: "nowrap" }}>
                   {BILLING_LABELS[m.price_unit] || m.price_unit}
                 </td>
                 <td className="muted">
@@ -362,6 +363,7 @@ export default function ModelsPanel({ version }: { version: number }) {
             ) : null}
           </tbody>
         </table>
+        </div>
       </div>
     </div>
   );

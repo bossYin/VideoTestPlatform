@@ -68,11 +68,11 @@ function SettingsInner() {
   return (
     <div className="shell">
       <div className="topbar">
-        <h1 className="title" style={{ marginBottom: 0 }}>
-          设置
-        </h1>
-        <div className="muted">
-          {isAdmin ? "管理中转平台、密钥、模型和账号" : "普通成员只能修改自己的密码；平台和模型由管理员维护"}
+        <div>
+          <h1 className="title">设置</h1>
+          <div className="muted">
+            {isAdmin ? "管理中转平台、密钥、模型和账号" : "普通成员只能修改自己的密码；平台和模型由管理员维护"}
+          </div>
         </div>
       </div>
 

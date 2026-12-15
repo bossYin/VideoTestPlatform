@@ -227,35 +227,32 @@ export default function RunPage() {
             {detail.batch.created_by || "-"} · {detail.batch.created_at.replace("T", " ").slice(0, 19)}
           </div>
         </div>
-        <div>
+        <div className="topbar-actions">
           <span className={"badge " + (connected ? "badge-ok" : "badge-pending")}>
             {connected ? "实时更新中" : "未连接"}
           </span>
           {detail.batch.status === "running" ? (
-            <button className="btn btn-danger" style={{ marginLeft: 12 }} onClick={cancelBatch}>
+            <button className="btn btn-danger" onClick={cancelBatch}>
               取消批次
             </button>
           ) : null}
           <button
             className="btn"
-            style={{ marginLeft: 8 }}
             onClick={() => router.push("/runs")}
           >
             返回历史批次
           </button>
           <button
             className="btn"
-            style={{ marginLeft: 8 }}
             onClick={() => router.push("/compare?batch=" + batchId)}
           >
             对比
           </button>
-          <a className="btn" style={{ marginLeft: 8 }} href={"/api/batches/" + batchId + "/export.xlsx"}>
+          <a className="btn" href={"/api/batches/" + batchId + "/export.xlsx"}>
             导出 Excel
           </a>
           <button
             className="btn"
-            style={{ marginLeft: 8 }}
             onClick={() => router.push("/workbench")}
           >
             新建测试
@@ -266,7 +263,7 @@ export default function RunPage() {
       {actionMsg ? <div className="alert alert-info">{actionMsg}</div> : null}
 
       <div className="card">
-        <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 8 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 8, marginBottom: 10 }}>
           <strong>
             {done} / {total}
           </strong>
@@ -334,7 +331,7 @@ export default function RunPage() {
               )}
             </div>
             <div className="job-body">
-              <div style={{ display: "flex", justifyContent: "space-between" }}>
+              <div className="job-head">
                 <span className="job-name">
                   {job.provider} · {job.model}
                 </span>
@@ -361,7 +358,7 @@ export default function RunPage() {
                 </div>
               ) : null}
               {job.error_msg ? (
-                <div className="job-meta" style={{ color: "#b91c1c" }}>
+                <div className="job-error">
                   {job.error_code}: {job.error_msg}
                 </div>
               ) : null}
@@ -387,7 +384,7 @@ export default function RunPage() {
           <div className="drawer-mask" onClick={closeDrawer} />
           <div className="drawer">
             <div className="drawer-head">
-              <strong>任务详情</strong>
+              <h2 className="section-title">任务详情</h2>
               <button className="btn" onClick={closeDrawer}>
                 关闭
               </button>
@@ -407,7 +404,7 @@ export default function RunPage() {
                       muted
                       loop
                       playsInline
-                      style={{ width: "100%", borderRadius: 10, background: "#000" }}
+                      style={{ width: "100%", maxHeight: "52vh", borderRadius: 10, background: "#000", display: "block" }}
                     />
                   ))}
 
@@ -430,12 +427,14 @@ export default function RunPage() {
                     .filter((asset) => asset.kind === "video")
                     .map((asset) => (
                       <span key={asset.id}>
-                        {asset.width}x{asset.height} · {asset.bit_rate} bps · {asset.bytes} 字节
+                        {asset.width}x{asset.height} ·{" "}
+                        {asset.bit_rate ? (asset.bit_rate / 1_000_000).toFixed(2) + " Mbps" : "-"} ·{" "}
+                        {asset.bytes ? (asset.bytes / 1024 / 1024).toFixed(2) + " MB" : "-"}
                       </span>
                     ))}
                 </div>
 
-                <div className="section-title">检测结果</div>
+                <div className="section-title" style={{ marginTop: 8 }}>检测结果</div>
                 {jobDetail.inspection ? (
                   <div>
                     <span
@@ -445,7 +444,7 @@ export default function RunPage() {
                           ? "badge-ok"
                           : jobDetail.inspection.verdict === "red"
                           ? "badge-bad"
-                          : "badge-running")
+                          : "badge-warn")
                       }
                     >
                       {jobDetail.inspection.verdict === "green"
@@ -459,10 +458,25 @@ export default function RunPage() {
                       <div className="check-row" key={check.key}>
                         <div className="check-title">
                           <span>
-                            <span className={"level-dot dot-" + check.level} />
+                            <span
+                              className={
+                                "level-dot dot-" +
+                                (check.level === "pass" && /跳过|仅记录|不足|未配置/.test(check.detail || "")
+                                  ? "skip"
+                                  : check.level)
+                              }
+                            />
                             {check.title}
                           </span>
-                          <span className="muted">{check.level}</span>
+                          <span className="muted" style={{ fontWeight: 500 }}>
+                            {check.level === "fail"
+                              ? "异常"
+                              : check.level === "warn"
+                              ? "留意"
+                              : /跳过|仅记录|不足|未配置/.test(check.detail || "")
+                              ? "未检测"
+                              : "通过"}
+                          </span>
                         </div>
                         <div className="muted" style={{ marginTop: 3 }}>
                           {check.detail}
@@ -484,7 +498,9 @@ export default function RunPage() {
                       display: "flex",
                       alignItems: "center",
                       justifyContent: "space-between",
-                      marginBottom: 8,
+                      flexWrap: "wrap",
+                      gap: 8,
+                      marginBottom: 10,
                     }}
                   >
                     <span style={{ fontSize: 13 }}>{label}</span>

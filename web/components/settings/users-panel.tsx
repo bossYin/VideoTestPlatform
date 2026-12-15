@@ -115,6 +115,7 @@ export default function UsersPanel({ currentUserId }: { currentUserId: number })
       )}
 
       <div className="card" style={{ marginTop: 16 }}>
+        <div className="table-wrap">
         <table className="list-table">
           <thead>
             <tr>
@@ -178,6 +179,7 @@ export default function UsersPanel({ currentUserId }: { currentUserId: number })
             ))}
           </tbody>
         </table>
+        </div>
       </div>
     </div>
   );

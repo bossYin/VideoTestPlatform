@@ -328,8 +328,10 @@ export default function WorkbenchPage() {
   return (
     <div className="shell">
       <div className="topbar">
-        <h1 className="title" style={{ marginBottom: 0 }}>新建测试</h1>
-        <div className="muted">选平台和模型，提交后自动进入任务墙</div>
+        <div>
+          <h1 className="title">新建测试</h1>
+          <div className="muted">选平台和模型，写好提示词，提交后自动进入任务墙</div>
+        </div>
       </div>
 
       {error ? <div className="alert alert-error">{error}</div> : null}
@@ -345,30 +347,22 @@ export default function WorkbenchPage() {
                   <div
                     key={item.id}
                     className={
-                      "chip" +
+                      "option" +
                       (selectedProviders.includes(item.id) ? " active" : "") +
                       (reason ? " disabled" : "")
                     }
                     onClick={() => toggleProvider(item.id)}
                     title={item.notice || undefined}
-                    style={{
-                      justifyContent: "space-between",
-                      padding: "10px 14px",
-                      borderRadius: 12,
-                      alignItems: "flex-start",
-                    }}
                   >
-                    <span>
-                      {item.name}
+                    <div className="option-main">
+                      <div className="option-title">{item.name}</div>
                       {reason ? (
                         <span className="chip-note">{reason}，已自动取消</span>
                       ) : item.notice ? (
                         <span className="chip-note">{item.notice}</span>
                       ) : null}
-                    </span>
-                    <span className="muted" style={{ whiteSpace: "nowrap", marginLeft: 8 }}>
-                      {item.model_count} 个模型
-                    </span>
+                    </div>
+                    <span className="option-side">{item.model_count} 个模型</span>
                   </div>
                 );
               })}
@@ -387,23 +381,22 @@ export default function WorkbenchPage() {
                   (models[provider.id] || []).map((model) => (
                     <div
                       key={model.id}
-                      className={"chip" + (selectedModels.includes(model.id) ? " active" : "")}
+                      className={"option" + (selectedModels.includes(model.id) ? " active" : "")}
                       onClick={() => toggleModel(model.id)}
-                      style={{ justifyContent: "space-between", padding: "10px 14px" }}
                     >
-                      <span>
-                        {model.alias}
-                        <span className="muted"> · {provider.name}</span>
-                        {model.input_mode && model.input_mode !== "any" ? (
-                          <span className="muted"> · {INPUT_MODE_LABELS[model.input_mode]}</span>
-                        ) : null}
+                      <div className="option-main">
+                        <div className="option-title">{model.alias}</div>
+                        <div className="option-sub">
+                          {provider.name}
+                          {model.input_mode && model.input_mode !== "any"
+                            ? " · " + INPUT_MODE_LABELS[model.input_mode]
+                            : ""}
+                        </div>
                         {selectedModels.includes(model.id) && modeIssue(model.input_mode || "any", refRoles) ? (
                           <span className="chip-note">{modeIssue(model.input_mode || "any", refRoles)}</span>
                         ) : null}
-                      </span>
-                      <span className="muted" style={{ whiteSpace: "nowrap", marginLeft: 8 }}>
-                        {BILLING_LABELS[model.price_unit] || model.price_unit}
-                      </span>
+                      </div>
+                      <span className="option-side">{BILLING_LABELS[model.price_unit] || model.price_unit}</span>
                     </div>
                   ))
                 )}
@@ -411,14 +404,14 @@ export default function WorkbenchPage() {
           </div>
 
           <div className="card">
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <div className="card-head">
               <h2 className="section-title">提示词</h2>
               <div className="row-actions">
-                <button className="btn" onClick={() => setLibrary({ open: true, saveText: null })}>
+                <button className="btn btn-sm" onClick={() => setLibrary({ open: true, saveText: null })}>
                   从提示词库选
                 </button>
                 <button
-                  className="btn"
+                  className="btn btn-sm"
                   disabled={!prompt.trim()}
                   onClick={() => setLibrary({ open: true, saveText: prompt })}
                 >
@@ -441,9 +434,7 @@ export default function WorkbenchPage() {
               placeholder="描述画面内容、风格、镜头运动…"
               maxLength={2000}
             />
-            <div className="muted" style={{ marginTop: 6 }}>
-              {prompt.length} / 2000
-            </div>
+            <div className="counter muted">{prompt.length} / 2000</div>
 
             <div className="field" style={{ marginTop: 16 }}>
               <label>参考素材（可选）</label>
@@ -532,10 +523,14 @@ export default function WorkbenchPage() {
               ) : null}
             </div>
 
-            <div className="grid grid-3" style={{ marginTop: 16 }}>
+          </div>
+
+          <div className="card">
+            <h2 className="section-title">生成参数</h2>
+            <div>
               <div className="field">
                 <label>比例</label>
-                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                <div className="chip-row">
                   {ratioOptions.map((value) => (
                     <span
                       key={value}
@@ -549,7 +544,7 @@ export default function WorkbenchPage() {
               </div>
               <div className="field">
                 <label>时长</label>
-                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                <div className="chip-row">
                   {durationOptions.map((value) => (
                     <span
                       key={value}
@@ -563,7 +558,7 @@ export default function WorkbenchPage() {
               </div>
               <div className="field">
                 <label>分辨率</label>
-                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                <div className="chip-row">
                   {resolutionOptions.map((value) => (
                     <span
                       key={value}
@@ -579,7 +574,7 @@ export default function WorkbenchPage() {
 
             <div className="field" style={{ marginBottom: 0 }}>
               <label>每个组合生成条数</label>
-              <div style={{ display: "flex", gap: 8 }}>
+              <div className="chip-row">
                 {[1, 2, 3].map((value) => (
                   <span
                     key={value}
@@ -593,7 +588,7 @@ export default function WorkbenchPage() {
             </div>
 
             <div className="field" style={{ marginTop: 16, marginBottom: 0 }}>
-              <label className="checkbox" style={{ fontWeight: 400 }}>
+              <label className="checkbox" style={{ fontWeight: 500 }}>
                 <input type="checkbox" checked={sameSeed} onChange={(e) => setSameSeed(e.target.checked)} />
                 各平台使用相同的随机种子（推荐）
               </label>

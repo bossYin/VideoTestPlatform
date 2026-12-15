@@ -54,9 +54,7 @@ export default function RunsPage() {
     <div className="shell">
       <div className="topbar">
         <div>
-          <h1 className="title" style={{ marginBottom: 4 }}>
-            历史批次
-          </h1>
+          <h1 className="title">历史批次</h1>
           <div className="muted">点「任务墙」看实时进度与视频，点「对比」并排看片</div>
         </div>
         <Link href="/workbench" className="btn btn-primary">
@@ -72,7 +70,8 @@ export default function RunsPage() {
         ) : items.length === 0 ? (
           <p className="muted">还没有批次，去工作台提交一次测试。</p>
         ) : (
-          <table className="meta-table">
+          <div className="table-wrap">
+          <table className="list-table">
             <thead>
               <tr>
                 <th>批次</th>
@@ -86,7 +85,11 @@ export default function RunsPage() {
             <tbody>
               {items.map((item) => (
                 <tr key={item.id}>
-                  <td>{item.name}</td>
+                  <td style={{ fontWeight: 600 }}>
+                    <Link href={"/runs/" + item.id} style={{ color: "inherit" }}>
+                      {item.name}
+                    </Link>
+                  </td>
                   <td>
                     <span className={batchBadge(item.status)}>{batchLabel(item.status)}</span>
                   </td>
@@ -94,17 +97,23 @@ export default function RunsPage() {
                   <td>{item.created_by || "-"}</td>
                   <td>{item.created_at.replace("T", " ").slice(0, 19)}</td>
                   <td>
-                    <Link href={"/runs/" + item.id} className="btn" style={{ marginRight: 8 }}>
-                      任务墙
-                    </Link>
-                    <Link href={"/compare?batch=" + item.id} className="btn">
-                      对比
-                    </Link>
+                    <div className="row-actions">
+                      <Link href={"/runs/" + item.id} className="btn btn-sm">
+                        任务墙
+                      </Link>
+                      <Link href={"/compare?batch=" + item.id} className="btn btn-sm">
+                        对比
+                      </Link>
+                      <a href={"/api/batches/" + item.id + "/export.xlsx"} className="btn btn-sm">
+                        导出
+                      </a>
+                    </div>
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
+          </div>
         )}
       </div>
     </div>

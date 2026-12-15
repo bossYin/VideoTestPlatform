@@ -116,7 +116,7 @@ export default function PromptLibrary({ open, saveText, onClose, onPick }: Props
         {error ? <div className="alert alert-error">{error}</div> : null}
 
         {form ? (
-          <div className="card" style={{ marginBottom: 16 }}>
+          <div className="card" style={{ marginBottom: 16, background: "var(--surface-2)" }}>
             <div className="section-title">{form.id == null ? "保存为模板" : "编辑提示词"}</div>
             <div className="field">
               <label>标题</label>
@@ -190,16 +190,16 @@ export default function PromptLibrary({ open, saveText, onClose, onPick }: Props
 
         {items.map((item) => (
           <div className="prompt-item" key={item.id}>
-            <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
+            <div className="prompt-item-head">
               <strong>{item.title}</strong>
               {item.category ? <span className="badge">{item.category}</span> : null}
             </div>
             <div className="prompt-body">{item.body}</div>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <div className="prompt-item-foot">
               <span className="muted">{item.created_by || "-"}</span>
               <div className="row-actions">
                 <button
-                  className="btn btn-primary"
+                  className="btn btn-primary btn-sm"
                   onClick={() => {
                     onPick(item.body);
                     onClose();
@@ -210,14 +210,14 @@ export default function PromptLibrary({ open, saveText, onClose, onPick }: Props
                 {item.editable ? (
                   <>
                     <button
-                      className="btn"
+                      className="btn btn-sm"
                       onClick={() =>
                         setForm({ id: item.id, title: item.title, category: item.category, body: item.body })
                       }
                     >
                       编辑
                     </button>
-                    <button className="btn btn-danger" onClick={() => remove(item)}>
+                    <button className="btn btn-danger btn-sm" onClick={() => remove(item)}>
                       删除
                     </button>
                   </>

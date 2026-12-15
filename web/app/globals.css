@@ -132,6 +132,9 @@ input:focus, textarea:focus, select:focus { outline: 2px solid #bfdbfe; border-c
 .form-grid .full { grid-column: 1 / -1; }
 .hint { font-size: 12px; color: #6b7280; margin-top: 4px; }
 .row-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.prompt-item { border: 1px solid #e5e7eb; border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; display: flex; flex-direction: column; gap: 6px; }
+.prompt-item .badge { background: #eff6ff; color: #1d4ed8; flex: none; }
+.prompt-body { font-size: 13px; color: #374151; white-space: pre-wrap; max-height: 6.4em; overflow: hidden; line-height: 1.6; }
 .btn-sm { padding: 5px 10px; font-size: 13px; }
 .btn-danger { color: #b91c1c; border-color: #fecaca; }
 .list-table { width: 100%; border-collapse: collapse; font-size: 14px; }
@@ -156,3 +159,4 @@ input[type="number"], input[type="url"] {
 .check-line { display: flex; gap: 6px; align-items: baseline; line-height: 1.5; margin: 3px 0; word-break: break-all; }
 .check-line .level-dot { flex: none; position: relative; top: -1px; }
 .check-group { margin-top: 8px; font-size: 12px; }
+a.btn { text-decoration: none; }

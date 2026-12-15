@@ -250,6 +250,9 @@ export default function RunPage() {
           >
             对比
           </button>
+          <a className="btn" style={{ marginLeft: 8 }} href={"/api/batches/" + batchId + "/export.xlsx"}>
+            导出 Excel
+          </a>
           <button
             className="btn"
             style={{ marginLeft: 8 }}

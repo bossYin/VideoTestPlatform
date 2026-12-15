@@ -160,6 +160,16 @@ export function summarizeChecks(checks: CheckBrief[] | undefined): CheckSummary 
   return { fail, warn, passed, skipped, text };
 }
 
+export type PromptItem = {
+  id: number;
+  title: string;
+  body: string;
+  category: string;
+  created_by: string | null;
+  created_at: string | null;
+  editable: boolean;
+};
+
 export type InspectionCheck = {
   key: string;
   level: "pass" | "warn" | "fail";

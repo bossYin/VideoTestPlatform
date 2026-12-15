@@ -135,9 +135,14 @@ function CompareInner() {
           <div className="brand">对比 · {detail.batch.name}</div>
           <div className="muted">已选 {chosen.length} / 4，最多同时对比 4 条</div>
         </div>
-        <button className="btn" onClick={() => router.push("/runs/" + batchId)}>
-          返回任务墙
-        </button>
+        <div className="row-actions">
+          <a className="btn" href={"/api/batches/" + batchId + "/export.xlsx"}>
+            导出 Excel
+          </a>
+          <button className="btn" onClick={() => router.push("/runs/" + batchId)}>
+            返回任务墙
+          </button>
+        </div>
       </div>
 
       <div className="card">

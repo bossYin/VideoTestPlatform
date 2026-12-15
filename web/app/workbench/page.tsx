@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import PromptLibrary from "../../components/prompt-library";
 import {
   api,
   ApiError,
@@ -46,6 +47,10 @@ export default function WorkbenchPage() {
   const [selectedProviders, setSelectedProviders] = useState<number[]>([]);
   const [selectedModels, setSelectedModels] = useState<number[]>([]);
   const [prompt, setPrompt] = useState("");
+  const [library, setLibrary] = useState<{ open: boolean; saveText: string | null }>({
+    open: false,
+    saveText: null,
+  });
   const [ratio, setRatio] = useState("16:9");
   const [duration, setDuration] = useState(5);
   const [resolution, setResolution] = useState("720p");
@@ -406,7 +411,30 @@ export default function WorkbenchPage() {
           </div>
 
           <div className="card">
-            <h2 className="section-title">提示词</h2>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <h2 className="section-title">提示词</h2>
+              <div className="row-actions">
+                <button className="btn" onClick={() => setLibrary({ open: true, saveText: null })}>
+                  从提示词库选
+                </button>
+                <button
+                  className="btn"
+                  disabled={!prompt.trim()}
+                  onClick={() => setLibrary({ open: true, saveText: prompt })}
+                >
+                  存入提示词库
+                </button>
+              </div>
+            </div>
+            <PromptLibrary
+              open={library.open}
+              saveText={library.saveText}
+              onClose={() => setLibrary({ open: false, saveText: null })}
+              onPick={(body) => {
+                if (prompt.trim() && prompt !== body && !window.confirm("用模板替换当前输入的提示词？")) return;
+                setPrompt(body);
+              }}
+            />
             <textarea
               value={prompt}
               onChange={(e) => setPrompt(e.target.value)}

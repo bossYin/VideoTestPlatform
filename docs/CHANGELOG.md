@@ -4,6 +4,21 @@
 
 ---
 
+## 2026-12-15 · Excel 导出、提示词库
+
+**状态**：完成（接口已测，页面效果待登录后目测）
+
+**改动文件**：api/app/routers/prompts.py（新增）、api/app/services/export.py（新增）、api/app/routers/batches.py、api/app/main.py、web/components/prompt-library.tsx（新增）、web/app/workbench/page.tsx、web/app/runs/[id]/page.tsx、web/app/compare/page.tsx、web/lib/api.ts、web/app/globals.css
+
+- `GET /api/batches/{id}/export.xlsx`：两张表。「批次信息」含提示词、参考素材、状态分布；「任务明细」每条任务一行，含平台、模型、参数、状态与失败原因、生成耗时、计费方式、实际宽高 / 时长 / 帧率 / 码率 / 编码器 / 大小、检测结论与分数（按红黄绿着色）、异常项、需留意项、未检测项、四维评分均值、评分人与备注、时间、SHA256。不含金额。首两列冻结并带筛选。
+- 任务墙和对比页加「导出 Excel」按钮。
+- 提示词库 `GET/POST/PATCH/DELETE /api/prompts`：所有登录用户可新建和使用；只有创建人和管理员能改、删。支持按分类筛选和关键字搜索。
+- 工作台提示词旁加「从提示词库选」「存入提示词库」，从侧边抽屉选用、新建、编辑、删除；替换已有输入前会确认。
+
+**验证**：在数据库副本上测了新建、分类、搜索、空标题 422、非创建人改删 403、管理员改删、导出 200 与不存在批次 404；导出文件内容逐行核对。
+
+---
+
 ## 2026-12-15 · 只显示计费方式、任务墙参考素材、对比页检测总结
 
 **状态**：完成（页面效果待登录后目测）

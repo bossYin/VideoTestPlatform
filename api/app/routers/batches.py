@@ -2,7 +2,10 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
+from urllib.parse import quote
+
 from fastapi import APIRouter, Depends, Query
+from fastapi.responses import Response
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -21,6 +24,7 @@ from ..models.orm import (
 )
 from ..schemas.batches import BatchCreate
 from ..services.batch_service import create_batch
+from ..services.export import build_batch_xlsx
 
 router = APIRouter()
 
@@ -256,3 +260,23 @@ async def get_batch(
         "summary": summary,
         "jobs": jobs,
     }
+
+@router.get("/{batch_id}/export.xlsx")
+async def export_batch(
+    batch_id: str,
+    _user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> Response:
+    batch = await session.get(Batch, batch_id)
+    if batch is None:
+        raise AppError("NOT_FOUND", "批次不存在", 404)
+    data = await build_batch_xlsx(session, batch)
+    safe = "".join(ch for ch in batch.name if ch not in '\\/:*?"<>|').strip() or batch.id
+    filename = f"{safe}.xlsx"
+    return Response(
+        content=data,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={
+            "Content-Disposition": f"attachment; filename=\"{batch.id}.xlsx\"; filename*=UTF-8''{quote(filename)}"
+        },
+    )

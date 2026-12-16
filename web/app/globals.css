@@ -125,6 +125,7 @@ body:has(.sidebar) .app-main { padding-left: var(--sidebar-w); }
 
 .sb-label { font-size: 11px; font-weight: 600; letter-spacing: .1em; color: #5e5e6a; padding: 0 10px; margin: 4px 0 8px; text-transform: uppercase; }
 .sb-nav { display: flex; flex-direction: column; gap: 2px; }
+.sb-nav + .sb-label { margin-top: 18px; }
 .sb-link {
   display: flex; align-items: center; gap: 10px; height: 38px; padding: 0 10px;
   border-radius: 9px; color: #a9a9b4; font-size: 14px; font-weight: 500;

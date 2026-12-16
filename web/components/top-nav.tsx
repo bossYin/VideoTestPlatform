@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { api, User } from "../lib/api";
-import { IconFilm, IconLayers, IconLogout, IconPlus, IconSettings, IconSpark } from "./icons";
+import { IconBook, IconFilm, IconLayers, IconLogout, IconPlus, IconSettings, IconSpark } from "./icons";
 
 export default function TopNav() {
   const pathname = usePathname();
@@ -30,6 +30,7 @@ export default function TopNav() {
 
   const batchesActive =
     pathname === "/runs" || pathname.startsWith("/runs/") || pathname === "/compare";
+  const textActive = pathname === "/text" || pathname.startsWith("/text/");
 
   const name = user ? user.display_name || user.username : "";
 
@@ -40,8 +41,8 @@ export default function TopNav() {
           <IconFilm size={18} />
         </span>
         <span className="sb-brand-text">
-          <span className="sb-brand-name">视频生成测试平台</span>
-          <span className="sb-brand-sub">Video Bench</span>
+          <span className="sb-brand-name">模型测试平台</span>
+          <span className="sb-brand-sub">Model Bench</span>
         </span>
       </Link>
 
@@ -50,7 +51,7 @@ export default function TopNav() {
         新建测试
       </Link>
 
-      <div className="sb-label">工作区</div>
+      <div className="sb-label">视频</div>
       <nav className="sb-nav">
         <Link href="/workbench" className={"sb-link" + (pathname === "/workbench" ? " active" : "")}>
           <IconSpark size={17} />
@@ -60,6 +61,18 @@ export default function TopNav() {
           <IconLayers size={17} />
           <span>历史批次</span>
         </Link>
+      </nav>
+
+      <div className="sb-label">文本</div>
+      <nav className="sb-nav">
+        <Link href="/text" className={"sb-link" + (textActive ? " active" : "")}>
+          <IconBook size={17} />
+          <span>文本测评</span>
+        </Link>
+      </nav>
+
+      <div className="sb-label">管理</div>
+      <nav className="sb-nav">
         <Link href="/settings" className={"sb-link" + (pathname === "/settings" ? " active" : "")}>
           <IconSettings size={17} />
           <span>设置</span>

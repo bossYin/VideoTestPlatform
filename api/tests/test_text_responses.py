@@ -41,14 +41,12 @@ async def test_stream_text_reasoning_and_usage():
         responses=[(200, responses_stream("你好，世界", reasoning="想一想", usage=usage))]
     )
     result = await make(relay).chat(
-        ChatRequest(
-            model="deepseek/deepseek-flash", system="你是助手", messages=[Message("user", "hi")]
-        )
+        ChatRequest(model="vendor/chat-model", system="你是助手", messages=[Message("user", "hi")])
     )
     assert result.content == "你好，世界"
     assert result.reasoning == "想一想"
     assert result.finish_reason == "stop"
-    assert result.model == "deepseek/deepseek-flash"
+    assert result.model == "vendor/chat-model"
     assert (result.usage.prompt_tokens, result.usage.completion_tokens) == (30, 9)
     assert (result.usage.cached_tokens, result.usage.reasoning_tokens) == (10, 4)
     assert result.ttft_ms is not None
@@ -205,14 +203,14 @@ async def test_http_error_normalized():
 
 
 async def test_probe_models_path_and_fallback():
-    relay = FakeTextRelay(models=["deepseek/deepseek-flash"])
+    relay = FakeTextRelay(models=["vendor/chat-model"])
     result = await make(relay).probe()
-    assert result["models"] == ["deepseek/deepseek-flash"]
+    assert result["models"] == ["vendor/chat-model"]
     assert relay.requests[0].url.path == "/v1/models"
 
     relay = FakeTextRelay(models=None, responses=[(200, responses_stream("hi"))])
     adapter = make(relay, task_path="/mr/v1/responses")
-    assert (await adapter.probe(model="deepseek/deepseek-flash"))["ok"] is True
+    assert (await adapter.probe(model="vendor/chat-model"))["ok"] is True
     assert relay.requests[0].url.path == "/mr/v1/models"
     assert relay.bodies()[0]["max_output_tokens"] == 16
 

@@ -1,0 +1,240 @@
+"""题库加载（docs/11 · 11.8）。
+
+题库是一个目录：
+    suite.yaml            名称、说明、档位定义（每类抽几道题、每道采样几次）
+    <类别>.yaml           该类别的题目列表 items: [...]
+    <类别>/*.yaml         题目较多时按文件拆分，每个文件同样是 items: [...]
+
+随代码入库的公开题库放在 app/textbench/suites/，私有题库放在 DATA_DIR/suites/（不入库）。
+题库版本 = 目录内所有文件内容的哈希，改了任何一道题版本号就变，旧基线自动失效。
+"""
+
+from __future__ import annotations
+
+import hashlib
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+from ..core.config import settings
+
+BUILTIN_DIR = Path(__file__).parent / "suites"
+CATEGORIES = ("fingerprint", "code", "tools", "long_context", "svg")
+VERSION_LENGTH = 12
+
+
+class SuiteError(ValueError):
+    """题库格式错误；消息直接展示给管理员。"""
+
+
+@dataclass(frozen=True)
+class ProbeItem:
+    probe_id: str
+    category: str
+    data: dict[str, Any]
+
+    @property
+    def samples(self) -> int | None:
+        value = self.data.get("samples")
+        return int(value) if value is not None else None
+
+
+@dataclass(frozen=True)
+class CategoryPlan:
+    # None 表示全部题目
+    count: int | None
+    samples: int
+
+
+@dataclass(frozen=True)
+class Tier:
+    key: str
+    label: str
+    categories: dict[str, CategoryPlan]
+
+
+@dataclass
+class Suite:
+    id: str
+    name: str
+    description: str
+    version: str
+    builtin: bool
+    tiers: dict[str, Tier]
+    items: dict[str, list[ProbeItem]] = field(default_factory=dict)
+
+    def item_count(self) -> dict[str, int]:
+        return {category: len(items) for category, items in self.items.items()}
+
+    def select(self, tier_key: str) -> list[tuple[ProbeItem, int]]:
+        """按档位选题：返回 (题目, 采样次数)。题目自己写了 samples 时以题目为准。"""
+        tier = self.tiers.get(tier_key)
+        if tier is None:
+            raise SuiteError(f"题库「{self.name}」没有档位 {tier_key}")
+        chosen: list[tuple[ProbeItem, int]] = []
+        for category in CATEGORIES:
+            plan = tier.categories.get(category)
+            items = self.items.get(category) or []
+            if plan is None or not items:
+                continue
+            picked = items if plan.count is None else items[: plan.count]
+            chosen.extend((item, item.samples or plan.samples) for item in picked)
+        return chosen
+
+
+def suite_version(root: Path) -> str:
+    digest = hashlib.sha256()
+    for path in sorted(p for p in root.rglob("*") if p.is_file()):
+        if path.suffix not in (".yaml", ".yml", ".py", ".txt", ".md"):
+            continue
+        digest.update(path.relative_to(root).as_posix().encode())
+        digest.update(b"\0")
+        # 统一换行，避免 Windows 检出（CRLF）和 Linux 算出不同的版本
+        digest.update(path.read_bytes().replace(b"\r\n", b"\n"))
+        digest.update(b"\0")
+    return digest.hexdigest()[:VERSION_LENGTH]
+
+
+def _read_yaml(path: Path) -> Any:
+    try:
+        return yaml.safe_load(path.read_text(encoding="utf-8"))
+    except yaml.YAMLError as exc:
+        raise SuiteError(f"{path.name} 不是合法的 YAML：{exc}") from exc
+
+
+def _parse_plan(category: str, raw: Any, where: str) -> CategoryPlan:
+    if not isinstance(raw, dict):
+        raise SuiteError(f"{where}.{category} 应为 {{count, samples}}")
+    count = raw.get("count", "all")
+    if count != "all" and (not isinstance(count, int) or count < 1):
+        raise SuiteError(f"{where}.{category}.count 应为正整数或 all")
+    samples = raw.get("samples", 1)
+    if not isinstance(samples, int) or samples < 1:
+        raise SuiteError(f"{where}.{category}.samples 应为正整数")
+    return CategoryPlan(count=None if count == "all" else count, samples=samples)
+
+
+def _parse_tiers(raw: Any) -> dict[str, Tier]:
+    if not isinstance(raw, dict) or not raw:
+        raise SuiteError("suite.yaml 缺少 tiers")
+    tiers: dict[str, Tier] = {}
+    for key, spec in raw.items():
+        if not isinstance(spec, dict):
+            raise SuiteError(f"tiers.{key} 格式错误")
+        categories = spec.get("categories") or {}
+        unknown = set(categories) - set(CATEGORIES)
+        if unknown:
+            raise SuiteError(f"tiers.{key} 有未知类别：{', '.join(sorted(unknown))}")
+        tiers[str(key)] = Tier(
+            key=str(key),
+            label=str(spec.get("label") or key),
+            categories={
+                c: _parse_plan(c, v, f"tiers.{key}.categories") for c, v in categories.items()
+            },
+        )
+    return tiers
+
+
+def _parse_items(category: str, path: Path, seen: set[str]) -> list[ProbeItem]:
+    data = _read_yaml(path)
+    raw_items = data.get("items") if isinstance(data, dict) else None
+    if not isinstance(raw_items, list):
+        raise SuiteError(f"{path.name} 缺少 items 列表")
+    items: list[ProbeItem] = []
+    for raw in raw_items:
+        if not isinstance(raw, dict) or not str(raw.get("id") or "").strip():
+            raise SuiteError(f"{path.name} 里有题目缺少 id")
+        probe_id = f"{category}/{str(raw['id']).strip()}"
+        if probe_id in seen:
+            raise SuiteError(f"题目 ID 重复：{probe_id}")
+        seen.add(probe_id)
+        items.append(ProbeItem(probe_id=probe_id, category=category, data=dict(raw)))
+    return items
+
+
+def load_suite(root: Path, *, builtin: bool = False) -> Suite:
+    meta_path = root / "suite.yaml"
+    if not meta_path.is_file():
+        raise SuiteError(f"{root.name} 缺少 suite.yaml")
+    meta = _read_yaml(meta_path) or {}
+    if not isinstance(meta, dict):
+        raise SuiteError("suite.yaml 格式错误")
+
+    items: dict[str, list[ProbeItem]] = {}
+    seen: set[str] = set()
+    for category in CATEGORIES:
+        files: list[Path] = []
+        single = root / f"{category}.yaml"
+        if single.is_file():
+            files.append(single)
+        folder = root / category
+        if folder.is_dir():
+            files.extend(sorted(folder.glob("*.yaml")))
+        for path in files:
+            items.setdefault(category, []).extend(_parse_items(category, path, seen))
+
+    return Suite(
+        id=root.name,
+        name=str(meta.get("name") or root.name),
+        description=str(meta.get("description") or ""),
+        version=suite_version(root),
+        builtin=builtin,
+        tiers=_parse_tiers(meta.get("tiers")),
+        items=items,
+    )
+
+
+def private_dir() -> Path:
+    return Path(settings.data_dir) / "suites"
+
+
+def discover() -> dict[str, tuple[Path, bool]]:
+    """可用题库：{id: (目录, 是否内置)}。私有题库与内置题库重名时以内置为准。"""
+    found: dict[str, tuple[Path, bool]] = {}
+    for base, builtin in ((BUILTIN_DIR, True), (private_dir(), False)):
+        if not base.is_dir():
+            continue
+        for root in sorted(base.iterdir()):
+            if (root / "suite.yaml").is_file() and root.name not in found:
+                found[root.name] = (root, builtin)
+    return found
+
+
+def get_suite(suite_id: str) -> Suite:
+    entry = discover().get(suite_id)
+    if entry is None:
+        raise SuiteError(f"题库 {suite_id} 不存在")
+    root, builtin = entry
+    return load_suite(root, builtin=builtin)
+
+
+def list_suites() -> list[dict[str, Any]]:
+    """设置页与新建测评用的题库列表；格式错误的题库也列出来并给出原因。"""
+    result: list[dict[str, Any]] = []
+    for suite_id, (root, builtin) in discover().items():
+        try:
+            suite = load_suite(root, builtin=builtin)
+        except SuiteError as exc:
+            result.append({"id": suite_id, "builtin": builtin, "error": str(exc)})
+            continue
+        result.append(
+            {
+                "id": suite.id,
+                "name": suite.name,
+                "description": suite.description,
+                "version": suite.version,
+                "builtin": suite.builtin,
+                "items": suite.item_count(),
+                "tiers": [
+                    {
+                        "key": t.key,
+                        "label": t.label,
+                        "calls_per_model": sum(n for _, n in suite.select(t.key)),
+                    }
+                    for t in suite.tiers.values()
+                ],
+            }
+        )
+    return result

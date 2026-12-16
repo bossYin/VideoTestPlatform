@@ -116,6 +116,10 @@ class Batch(Base):
     status: Mapped[str] = mapped_column(String(16), default="running")
     # 模态：video / text
     modality: Mapped[str] = mapped_column(String(8), default="video", index=True)
+    # 文本测评：题库、题库内容哈希、档位
+    suite_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    suite_version: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    tier: Mapped[str | None] = mapped_column(String(16), nullable=True)
     total_jobs: Mapped[int] = mapped_column(Integer, default=0)
     stats_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
@@ -178,6 +182,46 @@ class Job(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, onupdate=utcnow
     )
+
+
+class TextJob(Base):
+    """文本测评任务：一次模型调用一行（docs/11 · 11.7）。"""
+
+    __tablename__ = "text_jobs"
+    __table_args__ = (
+        Index("ix_text_jobs_status_created", "status", "created_at"),
+        Index("ix_text_jobs_batch_model", "batch_id", "provider_model_id"),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    batch_id: Mapped[str] = mapped_column(ForeignKey("batches.id", ondelete="CASCADE"), index=True)
+    provider_id: Mapped[int] = mapped_column(ForeignKey("providers.id"))
+    provider_model_id: Mapped[int] = mapped_column(ForeignKey("provider_models.id"))
+    # 是否为本批次的参照通道（建批次时自动带上）
+    is_reference: Mapped[bool] = mapped_column(Boolean, default=False)
+    probe_id: Mapped[str] = mapped_column(String(128))
+    category: Mapped[str] = mapped_column(String(16))
+    sample_idx: Mapped[int] = mapped_column(Integer, default=0)
+    status: Mapped[str] = mapped_column(String(16), default="pending")
+    request_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    content: Mapped[str | None] = mapped_column(Text, nullable=True)
+    reasoning: Mapped[str | None] = mapped_column(Text, nullable=True)
+    tool_calls_json: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON, nullable=True)
+    usage_json: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    finish_reason: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    upstream_model: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    ttft_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    latency_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # 0 或 1；指纹、SVG 等不逐题判对错的为空
+    score: Mapped[float | None] = mapped_column(nullable=True)
+    grade_json: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    error_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    error_msg: Mapped[str | None] = mapped_column(Text, nullable=True)
+    retry_count: Mapped[int] = mapped_column(Integer, default=0)
+    worker_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    claimed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class Asset(Base):

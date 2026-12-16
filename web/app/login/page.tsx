@@ -37,8 +37,8 @@ export default function LoginPage() {
             <IconFilm size={18} />
           </span>
           <span className="sb-brand-text">
-            <span className="sb-brand-name">视频生成测试平台</span>
-            <span className="sb-brand-sub">Video Bench</span>
+            <span className="sb-brand-name">模型测试平台</span>
+            <span className="sb-brand-sub">Model Bench</span>
           </span>
         </div>
         <div>
@@ -48,7 +48,7 @@ export default function LoginPage() {
             <em>多家平台同屏对比</em>
           </h2>
           <p className="login-lede">
-            一次提交多个中转平台与模型，实时追踪生成进度，逐帧同步播放对比，并自动完成画质与一致性检测。
+            视频：多个中转平台同屏生成、逐帧对比、自动检测画质。文本：同一套题对比中转与参照，识别换模型、掺水与注入。
           </p>
           <div className="film-strip">
             <div>

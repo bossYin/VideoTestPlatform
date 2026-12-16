@@ -3,7 +3,7 @@ import "./globals.css";
 import TopNav from "../components/top-nav";
 
 export const metadata: Metadata = {
-  title: "视频生成测试平台",
+  title: "模型测试平台",
   description: "多平台视频生成对比测试",
 };
 

@@ -10,7 +10,18 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from .core.config import settings
 from .core.db import SessionLocal, engine, get_session, init_db
 from .core.errors import AppError, app_error_handler
-from .routers import assets, auth, batches, events, jobs, prompts, providers, references, users
+from .routers import (
+    assets,
+    auth,
+    batches,
+    events,
+    jobs,
+    prompts,
+    providers,
+    references,
+    users,
+)
+from .routers import text as text_router
 from .services.seed import seed_admin
 
 VERSION = "0.1.0"
@@ -46,6 +57,7 @@ app.include_router(assets.router, prefix="/api/assets", tags=["assets"])
 app.include_router(events.router, prefix="/api/events", tags=["events"])
 app.include_router(references.router, prefix="/api/references", tags=["references"])
 app.include_router(prompts.router, prefix="/api/prompts", tags=["prompts"])
+app.include_router(text_router.router, prefix="/api/text", tags=["text"])
 app.include_router(references.public_router, prefix="/api/public/refs", tags=["references"])
 
 

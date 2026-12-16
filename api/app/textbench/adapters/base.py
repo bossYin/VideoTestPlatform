@@ -1,0 +1,209 @@
+"""文本模型适配器的公共契约（docs/11 · 11.4）。
+
+适配器只做协议转换：把统一的 ChatRequest 翻译成上游请求，把上游的流式响应
+归一化为 ChatResult。不写数据库，不做判分。
+"""
+
+from __future__ import annotations
+
+import json
+import time
+from abc import ABC, abstractmethod
+from collections.abc import AsyncIterator
+from dataclasses import dataclass, field
+from typing import Any, Literal
+
+import httpx
+
+from ...adapters.ark import extract_error
+from ...adapters.base import ProviderConfig, ProviderError
+
+FinishReason = Literal["stop", "length", "tool_calls", "content_filter", "other"]
+
+
+@dataclass
+class Tool:
+    name: str
+    description: str
+    # JSON Schema
+    parameters: dict[str, Any]
+
+
+@dataclass
+class ToolCall:
+    name: str
+    # 参数解析成 dict；不是合法 JSON 时为 None，原文保留在 raw_arguments
+    arguments: dict[str, Any] | None
+    raw_arguments: str
+    id: str = ""
+
+
+@dataclass
+class Message:
+    """统一消息格式。
+
+    role:
+      user / assistant：content 为文本；assistant 可带 tool_calls
+      tool：工具结果，tool_call_id 指向对应的调用
+    """
+
+    role: Literal["user", "assistant", "tool"]
+    content: str = ""
+    tool_calls: list[ToolCall] = field(default_factory=list)
+    tool_call_id: str = ""
+
+
+@dataclass
+class ChatRequest:
+    model: str
+    messages: list[Message]
+    system: str = ""
+    tools: list[Tool] = field(default_factory=list)
+    # auto / none / required / 指定工具名
+    tool_choice: str = "auto"
+    max_tokens: int = 1024
+    temperature: float | None = None
+    # 是否要求开启思考；None 表示不干预，用模型默认行为
+    reasoning: bool | None = None
+    # 原样合并进请求体，用于各家的私有参数
+    extra: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass
+class Usage:
+    prompt_tokens: int | None = None
+    completion_tokens: int | None = None
+    reasoning_tokens: int | None = None
+    cached_tokens: int | None = None
+
+
+@dataclass
+class ChatResult:
+    content: str = ""
+    reasoning: str = ""
+    tool_calls: list[ToolCall] = field(default_factory=list)
+    usage: Usage = field(default_factory=Usage)
+    finish_reason: FinishReason = "other"
+    # 上游自报的模型名，原样保存
+    model: str = ""
+    ttft_ms: int | None = None
+    latency_ms: int = 0
+    # 拼接后的完整响应摘要，用于取证
+    raw: dict[str, Any] = field(default_factory=dict)
+
+
+def parse_arguments(raw: str) -> dict[str, Any] | None:
+    if not raw.strip():
+        return {}
+    try:
+        value = json.loads(raw)
+    except ValueError:
+        return None
+    return value if isinstance(value, dict) else None
+
+
+async def iter_sse(response: httpx.Response) -> AsyncIterator[tuple[str, str]]:
+    """按 SSE 规范逐条产出 (event, data)；data 多行时用换行拼接。"""
+    event = ""
+    data: list[str] = []
+    async for line in response.aiter_lines():
+        if line == "":
+            if data:
+                yield event, "\n".join(data)
+            event, data = "", []
+            continue
+        if line.startswith(":"):
+            continue
+        name, _, value = line.partition(":")
+        value = value[1:] if value.startswith(" ") else value
+        if name == "event":
+            event = value
+        elif name == "data":
+            data.append(value)
+    if data:
+        yield event, "\n".join(data)
+
+
+class Stopwatch:
+    """记录首个 token 到达时间与总耗时。"""
+
+    def __init__(self) -> None:
+        self.start = time.perf_counter()
+        self.first: float | None = None
+
+    def mark_first(self) -> None:
+        if self.first is None:
+            self.first = time.perf_counter()
+
+    @property
+    def ttft_ms(self) -> int | None:
+        return None if self.first is None else int((self.first - self.start) * 1000)
+
+    @property
+    def elapsed_ms(self) -> int:
+        return int((time.perf_counter() - self.start) * 1000)
+
+
+class TextAdapter(ABC):
+    protocol: str = ""
+    default_path: str = ""
+
+    def __init__(self, provider: ProviderConfig, http: httpx.AsyncClient) -> None:
+        self.provider = provider
+        self.http = http
+
+    # ---- 配置 ----
+
+    @property
+    def extra(self) -> dict[str, Any]:
+        return self.provider.extra or {}
+
+    @property
+    def stream(self) -> bool:
+        # 个别中转不支持流式，可在平台设置里关闭；关闭后首字延迟记为空
+        return self.extra.get("stream") is not False
+
+    def path(self) -> str:
+        path = str(self.extra.get("task_path") or self.default_path)
+        return "/" + path.strip().strip("/")
+
+    def url(self, path: str | None = None) -> str:
+        return self.provider.base_url.rstrip("/") + (path or self.path())
+
+    def auth_headers(self, default_header: str, default_prefix: str) -> dict[str, str]:
+        header = str(self.extra.get("auth_header") or default_header)
+        prefix = self.extra.get("auth_prefix")
+        prefix = default_prefix if prefix is None else str(prefix)
+        value = f"{prefix} {self.provider.api_key}".strip() if prefix else self.provider.api_key
+        return {header: value}
+
+    @abstractmethod
+    def headers(self) -> dict[str, str]: ...
+
+    # ---- 调用 ----
+
+    @abstractmethod
+    async def chat(self, req: ChatRequest) -> ChatResult: ...
+
+    @abstractmethod
+    async def probe(self, model: str | None = None) -> dict[str, Any]:
+        """连通测试：优先查模型列表（不花钱）；给了 model 时可发一条极小的请求。"""
+
+    async def _post(self, body: dict[str, Any]) -> httpx.Response:
+        """发出请求；流式时返回尚未读取正文的响应，调用方负责关闭。"""
+        request = self.http.build_request(
+            "POST", self.url(), json=body, headers=self.headers(), timeout=self.timeout
+        )
+        response = await self.http.send(request, stream=True)
+        if response.status_code >= 300:
+            await response.aread()
+            await response.aclose()
+            code, message, retryable = extract_error(response)
+            raise ProviderError(
+                code, message, retryable=retryable, http_status=response.status_code
+            )
+        return response
+
+    @property
+    def timeout(self) -> float:
+        return float(self.provider.timeout_s or 300)

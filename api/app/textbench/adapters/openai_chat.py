@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from ...adapters.ark import extract_error
 from ...adapters.base import ProviderError
 from .base import (
     ChatRequest,
@@ -117,22 +116,6 @@ class OpenAIChatAdapter(TextAdapter):
         body.update(req.extra)
         return body
 
-    async def chat(self, req: ChatRequest) -> ChatResult:
-        body = self.build_body(req)
-        watch = Stopwatch()
-        response = await self._post(body)
-        try:
-            if self.stream:
-                result = await self._read_stream(response, watch)
-            else:
-                await response.aread()
-                result = self._read_json(response.json())
-        finally:
-            await response.aclose()
-        result.latency_ms = watch.elapsed_ms
-        result.ttft_ms = watch.ttft_ms
-        return result
-
     def _read_json(self, data: dict[str, Any]) -> ChatResult:
         choice = (data.get("choices") or [{}])[0]
         message = choice.get("message") or {}
@@ -221,39 +204,3 @@ class OpenAIChatAdapter(TextAdapter):
             model=model,
             raw={"model": model, "usage": usage, "chunks": chunks, "finish_reason": finish},
         )
-
-    def models_path(self) -> str:
-        path = self.path()
-        if path.endswith("/chat/completions"):
-            return path[: -len("/chat/completions")] + "/models"
-        return "/v1/models"
-
-    async def probe(self, model: str | None = None) -> dict[str, Any]:
-        """先查模型列表（不花钱）；列表接口不可用且给了模型时，发一条极小的对话。"""
-        resp = await self.http.get(self.url(self.models_path()), headers=self.headers(), timeout=15)
-        if resp.status_code < 300:
-            try:
-                items = resp.json().get("data") or []
-            except (ValueError, AttributeError):
-                items = []
-            ids = [str(i.get("id")) for i in items if isinstance(i, dict) and i.get("id")]
-            return {
-                "ok": True,
-                "message": f"鉴权通过，上游列出 {len(ids)} 个模型",
-                "http_status": resp.status_code,
-                "models": ids[:200],
-            }
-        code, message, _ = extract_error(resp)
-        if resp.status_code in (401, 403):
-            raise ProviderError(code, message, http_status=resp.status_code)
-        if model:
-            result = await self.chat(
-                ChatRequest(model=model, messages=[Message("user", "hi")], max_tokens=8)
-            )
-            return {
-                "ok": True,
-                "message": f"对话接口可用（{result.latency_ms} ms）",
-                "http_status": 200,
-                "models": [],
-            }
-        return {"ok": False, "message": message, "code": code, "http_status": resp.status_code}

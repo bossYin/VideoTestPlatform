@@ -183,11 +183,67 @@ class TextAdapter(ABC):
     # ---- 调用 ----
 
     @abstractmethod
-    async def chat(self, req: ChatRequest) -> ChatResult: ...
+    def build_body(self, req: ChatRequest) -> dict[str, Any]: ...
 
     @abstractmethod
+    def _read_json(self, data: dict[str, Any]) -> ChatResult: ...
+
+    @abstractmethod
+    async def _read_stream(self, response: httpx.Response, watch: Stopwatch) -> ChatResult: ...
+
+    async def chat(self, req: ChatRequest) -> ChatResult:
+        body = self.build_body(req)
+        watch = Stopwatch()
+        response = await self._post(body)
+        try:
+            if self.stream:
+                result = await self._read_stream(response, watch)
+            else:
+                await response.aread()
+                result = self._read_json(response.json())
+        finally:
+            await response.aclose()
+        result.latency_ms = watch.elapsed_ms
+        result.ttft_ms = watch.ttft_ms
+        return result
+
+    def models_path(self) -> str:
+        """模型列表接口：把对话路径最后一段换成 /models，例如 /v1/chat/completions → /v1/models。"""
+        path = self.path()
+        suffix = "/" + self.default_path.rsplit("/v1/", 1)[-1]
+        if path.endswith(suffix):
+            return path[: -len(suffix)] + "/models"
+        return "/v1/models"
+
     async def probe(self, model: str | None = None) -> dict[str, Any]:
-        """连通测试：优先查模型列表（不花钱）；给了 model 时可发一条极小的请求。"""
+        """连通测试：先查模型列表（不花钱）；列表接口不可用且给了模型时，发一条极小的对话。"""
+        resp = await self.http.get(self.url(self.models_path()), headers=self.headers(), timeout=15)
+        if resp.status_code < 300:
+            try:
+                items = resp.json().get("data") or []
+            except (ValueError, AttributeError):
+                items = []
+            ids = [str(i.get("id")) for i in items if isinstance(i, dict) and i.get("id")]
+            return {
+                "ok": True,
+                "message": f"鉴权通过，上游列出 {len(ids)} 个模型",
+                "http_status": resp.status_code,
+                "models": ids[:200],
+            }
+        code, message, _ = extract_error(resp)
+        if resp.status_code in (401, 403):
+            raise ProviderError(code, message, http_status=resp.status_code)
+        if model:
+            result = await self.chat(
+                ChatRequest(model=model, messages=[Message("user", "hi")], max_tokens=16)
+            )
+            return {
+                "ok": True,
+                "message": f"对话接口可用（{result.latency_ms} ms）",
+                "http_status": 200,
+                "models": [],
+            }
+        return {"ok": False, "message": message, "code": code, "http_status": resp.status_code}
 
     async def _post(self, body: dict[str, Any]) -> httpx.Response:
         """发出请求；流式时返回尚未读取正文的响应，调用方负责关闭。"""

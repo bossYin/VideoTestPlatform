@@ -367,6 +367,7 @@ export default function ProvidersPanel({ onChanged }: { onChanged?: () => void }
               </label>
             </div>
             )}
+            {isText ? null : (
             <div className="field full">
               <label>给投放同事的提示（可选）</label>
               <input
@@ -377,6 +378,7 @@ export default function ProvidersPanel({ onChanged }: { onChanged?: () => void }
               />
               <div className="hint">会显示在「新建测试」页该平台下方。留空则用默认提示。</div>
             </div>
+            )}
           </div>
 
           <div style={{ marginBottom: 12 }}>

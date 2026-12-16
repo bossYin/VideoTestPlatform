@@ -5,11 +5,13 @@ from __future__ import annotations
 from typing import Any
 
 from ...adapters.base import ProviderConfig
+from .anthropic_messages import AnthropicMessagesAdapter
 from .base import ChatRequest, ChatResult, Message, TextAdapter, Tool, ToolCall, Usage
 from .openai_chat import OpenAIChatAdapter
 
 TEXT_ADAPTERS: dict[str, type[TextAdapter]] = {
     OpenAIChatAdapter.protocol: OpenAIChatAdapter,
+    AnthropicMessagesAdapter.protocol: AnthropicMessagesAdapter,
 }
 
 

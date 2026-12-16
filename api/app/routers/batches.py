@@ -1,7 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
-
+from datetime import UTC, datetime
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Query
@@ -43,8 +42,8 @@ STATUSES = [
 
 def _iso(value: datetime) -> str:
     if value.tzinfo is None:
-        value = value.replace(tzinfo=timezone.utc)
-    return value.astimezone(timezone.utc).isoformat()
+        value = value.replace(tzinfo=UTC)
+    return value.astimezone(UTC).isoformat()
 
 
 def _ref_out(ref: dict) -> dict:
@@ -133,7 +132,7 @@ async def cancel_batch(
     batch = await session.get(Batch, batch_id)
     if batch is None:
         raise AppError("NOT_FOUND", "批次不存在", 404)
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     result = await session.execute(
         update(Job)
         .where(
@@ -179,9 +178,7 @@ async def get_batch(
     summary["cost"] = round(
         float(
             await session.scalar(
-                select(func.coalesce(func.sum(Job.cost), 0)).where(
-                    Job.batch_id == batch_id
-                )
+                select(func.coalesce(func.sum(Job.cost), 0)).where(Job.batch_id == batch_id)
             )
             or 0
         ),
@@ -200,15 +197,19 @@ async def get_batch(
 
     job_ids = [job.id for job, _provider, _model, _unit in rows]
     asset_rows = (
-        await session.scalars(select(Asset).where(Asset.job_id.in_(job_ids)))
-    ).all() if job_ids else []
+        (await session.scalars(select(Asset).where(Asset.job_id.in_(job_ids)))).all()
+        if job_ids
+        else []
+    )
     assets_by_job: dict[str, dict[str, Asset]] = {}
     for asset in asset_rows:
         assets_by_job.setdefault(asset.job_id, {})[asset.kind] = asset
 
     inspection_rows = (
-        await session.scalars(select(Inspection).where(Inspection.job_id.in_(job_ids)))
-    ).all() if job_ids else []
+        (await session.scalars(select(Inspection).where(Inspection.job_id.in_(job_ids)))).all()
+        if job_ids
+        else []
+    )
     inspections_by_job = {row.job_id: row for row in inspection_rows}
 
     jobs = [
@@ -261,6 +262,7 @@ async def get_batch(
         "summary": summary,
         "jobs": jobs,
     }
+
 
 @router.get("/{batch_id}/export.xlsx")
 async def export_batch(

@@ -12,6 +12,7 @@
   参考生：duration（"7s"）+ resolution + aspect_ratio + reference_image_urls / reference_video_urls
 参考素材均可用 data URL 内嵌，因此上传的参考视频不需要公网地址。
 """
+
 from __future__ import annotations
 
 from typing import Any
@@ -141,15 +142,20 @@ class OpenAIVideoAdapter(ProviderAdapter):
         if resp.status_code >= 300:
             code, msg, retryable = extract_error(resp)
             raise ProviderError(
-                code, msg, retryable=retryable, http_status=resp.status_code,
+                code,
+                msg,
+                retryable=retryable,
+                http_status=resp.status_code,
                 raw=self.last_request,
             )
         data = resp.json()
         task_id = data.get("id")
         if not task_id:
             raise ProviderError(
-                "PROVIDER_BAD_RESPONSE", "创建响应缺少 id，请到平台控制台核对是否已受理",
-                http_status=resp.status_code, raw=data,
+                "PROVIDER_BAD_RESPONSE",
+                "创建响应缺少 id，请到平台控制台核对是否已受理",
+                http_status=resp.status_code,
+                raw=data,
             )
         return SubmitResult(task_id=str(task_id), raw=data)
 

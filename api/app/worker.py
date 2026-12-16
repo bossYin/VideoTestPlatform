@@ -29,9 +29,7 @@ async def main() -> None:
                     in_flight: dict[int, int] = {}
                     for pid in running.values():
                         in_flight[pid] = in_flight.get(pid, 0) + 1
-                    saturated = {
-                        pid for pid, n in in_flight.items() if n >= limits.get(pid, 1)
-                    }
+                    saturated = {pid for pid, n in in_flight.items() if n >= limits.get(pid, 1)}
                     async with SessionLocal() as session:
                         claim = await claim_one(session, worker_id, saturated)
                     if claim is None:

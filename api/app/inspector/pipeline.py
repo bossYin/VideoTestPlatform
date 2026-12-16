@@ -1,8 +1,8 @@
 from __future__ import annotations
+
 import asyncio
 import statistics
 from pathlib import Path
-from typing import Any
 
 import cv2
 import numpy as np
@@ -173,9 +173,7 @@ async def run_inspection(session: AsyncSession, job: Job, asset: Asset) -> Inspe
     # 2. resolution
     expected_height = RESOLUTION_HEIGHT.get(job.resolution or "")
     if expected_height is None:
-        checks.append(
-            _check("resolution_match", "pass", "分辨率", "未指定分辨率，跳过")
-        )
+        checks.append(_check("resolution_match", "pass", "分辨率", "未指定分辨率，跳过"))
     elif asset.width and asset.height and min(asset.width, asset.height) == expected_height:
         checks.append(
             _check(
@@ -243,11 +241,13 @@ async def run_inspection(session: AsyncSession, job: Job, asset: Asset) -> Inspe
 
     # 4. sha256 duplicate
     duplicate = await session.scalar(
-        select(Asset).where(
+        select(Asset)
+        .where(
             Asset.sha256 == asset.sha256,
             Asset.job_id != job.id,
             Asset.kind == "video",
-        ).limit(1)
+        )
+        .limit(1)
     )
     if duplicate is not None:
         same_source = await _same_request(session, job, duplicate.job_id)
@@ -329,7 +329,9 @@ async def run_inspection(session: AsyncSession, job: Job, asset: Asset) -> Inspe
             for index in range(max(0, half - 2), min(len(loop_frames), half + 2)):
                 other = index - half
                 if 0 <= other < len(hists):
-                    scores.append(float(cv2.compareHist(hists[index], hists[other], cv2.HISTCMP_CORREL)))
+                    scores.append(
+                        float(cv2.compareHist(hists[index], hists[other], cv2.HISTCMP_CORREL))
+                    )
             best = max(scores) if scores else 0.0
             if best >= THRESHOLDS["loop_fail"]:
                 checks.append(
@@ -432,10 +434,12 @@ async def run_inspection(session: AsyncSession, job: Job, asset: Asset) -> Inspe
     elif not raw.get("usage") and not raw.get("quote"):
         checks.append(_check("response_fields", "warn", "响应字段", "响应未回传用量或报价"))
     else:
-        billed = "usage" if raw.get("usage") else f"报价 {raw.get('quote')} {raw.get('currency') or ''}".strip()
-        checks.append(
-            _check("response_fields", "pass", "响应字段", f"model 与 {billed} 均已回显")
+        billed = (
+            "usage"
+            if raw.get("usage")
+            else f"报价 {raw.get('quote')} {raw.get('currency') or ''}".strip()
         )
+        checks.append(_check("response_fields", "pass", "响应字段", f"model 与 {billed} 均已回显"))
 
     # 9. token billing vs delivered video
     usage = raw.get("usage") or {}
@@ -519,7 +523,13 @@ async def run_inspection(session: AsyncSession, job: Job, asset: Asset) -> Inspe
                 "fail",
                 "规格一致性",
                 "；".join(problems),
-                {"claimed": {"resolution": claimed_res, "fps": claimed_fps, "duration": claimed_duration}},
+                {
+                    "claimed": {
+                        "resolution": claimed_res,
+                        "fps": claimed_fps,
+                        "duration": claimed_duration,
+                    }
+                },
             )
         )
     elif asset.fps and asset.fps < THRESHOLDS["fps_warn"]:
@@ -533,9 +543,7 @@ async def run_inspection(session: AsyncSession, job: Job, asset: Asset) -> Inspe
             )
         )
     else:
-        checks.append(
-            _check("spec_echo", "pass", "规格一致性", "上游声称的规格与实际文件一致")
-        )
+        checks.append(_check("spec_echo", "pass", "规格一致性", "上游声称的规格与实际文件一致"))
 
     # 11. latency anomaly
     provider = await session.get(Provider, job.provider_id)
@@ -596,9 +604,7 @@ async def run_inspection(session: AsyncSession, job: Job, asset: Asset) -> Inspe
     verdict = "red" if fails else ("yellow" if warns else "green")
     score = max(0, 100 - fails * 40 - warns * 15)
 
-    existing = await session.scalar(
-        select(Inspection).where(Inspection.job_id == job.id)
-    )
+    existing = await session.scalar(select(Inspection).where(Inspection.job_id == job.id))
     if existing is None:
         inspection = Inspection(
             id=new_id("i"),

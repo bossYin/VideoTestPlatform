@@ -1,0 +1,5 @@
+# git blame 时跳过的纯格式化提交
+# 本地启用：git config blame.ignoreRevsFile .git-blame-ignore-revs（GitHub 网页会自动识别）
+
+# style: 引入 ruff，统一后端代码格式
+d0a22937b3dba071fd80143641ec9f2a3dd71f88

@@ -1,0 +1,44 @@
+# 后端工具配置：ruff（lint + 格式）、pytest、coverage。
+# 运行依赖见 requirements.txt，开发依赖见 requirements-dev.txt。
+
+[tool.ruff]
+target-version = "py313"
+line-length = 100
+extend-exclude = [".deps"]
+
+[tool.ruff.lint]
+# E/W pycodestyle，F pyflakes，I import 排序，B bugbear，UP 新语法，ASYNC 异步陷阱
+select = ["E", "W", "F", "I", "B", "UP", "ASYNC"]
+ignore = [
+    "B008",  # FastAPI 的 Depends() 写在默认参数里是惯用法
+    "E501",  # 行宽交给 ruff format；中文长字符串不强行折行
+]
+
+[tool.ruff.lint.isort]
+known-first-party = ["app", "tests"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["B011"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+addopts = "-ra --strict-markers"
+markers = [
+    "ffmpeg: 需要本机有 ffmpeg / ffprobe",
+]
+filterwarnings = [
+    "ignore::DeprecationWarning:passlib.*",
+]
+
+[tool.coverage.run]
+source = ["app"]
+branch = true
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true
+# 覆盖率只许涨不许跌：补了测试就把这个数往上调
+fail_under = 55

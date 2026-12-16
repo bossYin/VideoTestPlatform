@@ -5,14 +5,15 @@ from fastapi import APIRouter, Depends
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ..adapters.registry import build_adapter
 from ..core.db import get_session
 from ..core.errors import AppError
 from ..core.security import new_id
 from ..deps import get_current_user
 from ..inspector.pipeline import run_inspection
 from ..models.orm import (
-    AuditLog,
     Asset,
+    AuditLog,
     Batch,
     Inspection,
     Job,
@@ -22,7 +23,6 @@ from ..models.orm import (
     User,
 )
 from ..schemas.jobs import ReviewIn
-from ..adapters.registry import build_adapter
 from ..services.downloader import fetch_asset
 from ..services.provider_config import to_config
 
@@ -79,13 +79,9 @@ async def get_job(
     provider = await session.get(Provider, job.provider_id)
     model = await session.get(ProviderModel, job.provider_model_id)
     assets = (
-        await session.scalars(
-            select(Asset).where(Asset.job_id == job_id).order_by(Asset.kind)
-        )
+        await session.scalars(select(Asset).where(Asset.job_id == job_id).order_by(Asset.kind))
     ).all()
-    inspection = await session.scalar(
-        select(Inspection).where(Inspection.job_id == job_id)
-    )
+    inspection = await session.scalar(select(Inspection).where(Inspection.job_id == job_id))
     review = await session.scalar(
         select(Review).where(Review.job_id == job_id, Review.user_id == user.id)
     )
@@ -175,9 +171,7 @@ async def fetch_job_asset(
             video_url = adapter.result_url(job.provider_task_id or "", raw)
             if not video_url:
                 raise AppError("VALIDATION_ERROR", "该任务没有可用的视频地址", 422)
-            asset = await fetch_asset(
-                http, session, job, video_url, adapter.download_headers()
-            )
+            asset = await fetch_asset(http, session, job, video_url, adapter.download_headers())
     except AppError:
         raise
     except Exception as exc:  # noqa: BLE001

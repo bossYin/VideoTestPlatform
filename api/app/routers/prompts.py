@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import timezone
+from datetime import UTC
 
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, Field
@@ -30,7 +30,7 @@ class PromptPatch(BaseModel):
 def _out(prompt: Prompt, username: str | None, user: User) -> dict:
     created = prompt.created_at
     if created and created.tzinfo is None:
-        created = created.replace(tzinfo=timezone.utc)
+        created = created.replace(tzinfo=UTC)
     return {
         "id": prompt.id,
         "title": prompt.title,
@@ -98,7 +98,14 @@ async def create_prompt(
     )
     session.add(prompt)
     await session.flush()
-    session.add(AuditLog(user_id=user.id, action="create_prompt", target=str(prompt.id), detail_json={"title": prompt.title}))
+    session.add(
+        AuditLog(
+            user_id=user.id,
+            action="create_prompt",
+            target=str(prompt.id),
+            detail_json={"title": prompt.title},
+        )
+    )
     await session.commit()
     return _out(prompt, user.username, user)
 
@@ -117,7 +124,14 @@ async def update_prompt(
         prompt.body = payload.body.strip()
     if "category" in payload.model_fields_set:
         prompt.category = _clean_category(payload.category)
-    session.add(AuditLog(user_id=user.id, action="update_prompt", target=str(prompt.id), detail_json={"title": prompt.title}))
+    session.add(
+        AuditLog(
+            user_id=user.id,
+            action="update_prompt",
+            target=str(prompt.id),
+            detail_json={"title": prompt.title},
+        )
+    )
     await session.commit()
     owner = await session.get(User, prompt.created_by) if prompt.created_by else None
     return _out(prompt, owner.username if owner else None, user)
@@ -130,6 +144,13 @@ async def delete_prompt(
     session: AsyncSession = Depends(get_session),
 ) -> None:
     prompt = await _editable(session, prompt_id, user)
-    session.add(AuditLog(user_id=user.id, action="delete_prompt", target=str(prompt.id), detail_json={"title": prompt.title}))
+    session.add(
+        AuditLog(
+            user_id=user.id,
+            action="delete_prompt",
+            target=str(prompt.id),
+            detail_json={"title": prompt.title},
+        )
+    )
     await session.delete(prompt)
     await session.commit()

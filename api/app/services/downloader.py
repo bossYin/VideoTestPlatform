@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import httpx
 from sqlalchemy import delete
@@ -26,7 +26,7 @@ async def fetch_asset(
     url: str,
     headers: dict[str, str] | None = None,
 ) -> Asset:
-    day = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    day = datetime.now(UTC).strftime("%Y-%m-%d")
     rel = rel_video(job.id, day)
     path = abs_path(rel)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -46,7 +46,7 @@ async def fetch_asset(
         ) as response:
             if response.status_code >= 300:
                 raise DownloadError(f"下载失败 HTTP {response.status_code}")
-            with open(tmp, "wb") as handle:
+            with open(tmp, "wb") as handle:  # noqa: ASYNC230  按 1MB 分块写本地盘，阻塞可忽略
                 async for chunk in response.aiter_bytes(1 << 20):
                     size += len(chunk)
                     if size > limit:
@@ -73,9 +73,7 @@ async def fetch_asset(
     cover_path = abs_path(cover_rel)
     cover_ok = True
     try:
-        await asyncio.to_thread(
-            extract_cover, path, cover_path, min(1.0, max(duration / 2, 0.1))
-        )
+        await asyncio.to_thread(extract_cover, path, cover_path, min(1.0, max(duration / 2, 0.1)))
     except Exception:  # noqa: BLE001
         cover_ok = False
 

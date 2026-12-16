@@ -8,6 +8,7 @@ Seedance 按 token 计费：token ≈ 宽 × 高 × 帧率 × 时长 ÷ 1024。
 各比例下像素面积基本相同（约等于同档 16:9 的面积），所以只按分辨率档位估算。
 实测 720p 5s → 上游回报 108900 token，本公式得 108000。
 """
+
 from __future__ import annotations
 
 FPS = 24

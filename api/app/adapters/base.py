@@ -1,4 +1,5 @@
 """适配器公共契约。"""
+
 from __future__ import annotations
 
 from abc import ABC, abstractmethod

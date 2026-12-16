@@ -3,16 +3,14 @@ from __future__ import annotations
 from fastapi import Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from .core.config import settings
 from .core.db import get_session
 from .core.errors import AppError
 from .core.security import decode_token
-from .core.config import settings
 from .models.orm import User
 
 
-async def get_current_user(
-    request: Request, session: AsyncSession = Depends(get_session)
-) -> User:
+async def get_current_user(request: Request, session: AsyncSession = Depends(get_session)) -> User:
     token = request.cookies.get(settings.session_cookie)
     if not token:
         raise AppError("AUTH_REQUIRED", "请先登录", 401)

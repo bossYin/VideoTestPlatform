@@ -52,7 +52,7 @@ async def upload_reference(
     digest = hashlib.sha256()
     size = 0
     try:
-        with open(tmp, "wb") as handle:
+        with open(tmp, "wb") as handle:  # noqa: ASYNC230  按 1MB 分块写本地盘，阻塞可忽略
             while True:
                 chunk = await file.read(1 << 20)
                 if not chunk:

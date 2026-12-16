@@ -4,7 +4,7 @@ import asyncio
 import time
 import uuid
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import httpx
 from sqlalchemy import func, select, update
@@ -27,13 +27,13 @@ MAX_RETRIES = 2
 
 
 def utcnow() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 def _aware(value: datetime | None) -> datetime | None:
     if value is None:
         return None
-    return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+    return value if value.tzinfo else value.replace(tzinfo=UTC)
 
 
 def log(message: str) -> None:
@@ -160,9 +160,7 @@ async def run_job(claim: Claim, http: httpx.AsyncClient, sem: asyncio.Semaphore)
             provider = await session.get(Provider, job.provider_id)
             model = await session.get(ProviderModel, job.provider_model_id)
             if provider is None or model is None:
-                await _finish_with_error(
-                    session, job, "INTERNAL", "平台或模型记录不存在", False
-                )
+                await _finish_with_error(session, job, "INTERNAL", "平台或模型记录不存在", False)
                 return
 
             adapter = build_adapter(to_config(provider), http)
@@ -178,9 +176,7 @@ async def run_job(claim: Claim, http: httpx.AsyncClient, sem: asyncio.Semaphore)
                         video_as_data_url=adapter.video_ref_transport == "data_url",
                     )
                 except AppError as exc:
-                    await _finish_with_error(
-                        session, job, "REFERENCE_INVALID", exc.message, False
-                    )
+                    await _finish_with_error(session, job, "REFERENCE_INVALID", exc.message, False)
                     return
                 except OSError as exc:
                     await _finish_with_error(
@@ -201,14 +197,10 @@ async def run_job(claim: Claim, http: httpx.AsyncClient, sem: asyncio.Semaphore)
                 try:
                     result = await adapter.submit(request)
                 except ProviderError as exc:
-                    await _finish_with_error(
-                        session, job, exc.code, exc.message, exc.retryable
-                    )
+                    await _finish_with_error(session, job, exc.code, exc.message, exc.retryable)
                     return
                 except Exception as exc:  # noqa: BLE001
-                    await _finish_with_error(
-                        session, job, "PROVIDER_ERROR", str(exc), True
-                    )
+                    await _finish_with_error(session, job, "PROVIDER_ERROR", str(exc), True)
                     return
 
                 job.provider_task_id = result.task_id
@@ -251,9 +243,7 @@ async def run_job(claim: Claim, http: httpx.AsyncClient, sem: asyncio.Semaphore)
                 except ProviderError as exc:
                     job.last_poll_at = utcnow()
                     if not exc.retryable:
-                        await _finish_with_error(
-                            session, job, exc.code, exc.message, False
-                        )
+                        await _finish_with_error(session, job, exc.code, exc.message, False)
                         return
                     job.error_code = exc.code
                     job.error_msg = exc.message
@@ -313,9 +303,7 @@ async def run_job(claim: Claim, http: httpx.AsyncClient, sem: asyncio.Semaphore)
                             break
                         except Exception as exc:  # noqa: BLE001
                             message = (
-                                f"{type(exc).__name__}: {exc}"
-                                if str(exc)
-                                else type(exc).__name__
+                                f"{type(exc).__name__}: {exc}" if str(exc) else type(exc).__name__
                             )
                             job.error_msg = message
                             await session.commit()

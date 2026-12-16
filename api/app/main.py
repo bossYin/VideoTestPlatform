@@ -46,9 +46,7 @@ app.include_router(assets.router, prefix="/api/assets", tags=["assets"])
 app.include_router(events.router, prefix="/api/events", tags=["events"])
 app.include_router(references.router, prefix="/api/references", tags=["references"])
 app.include_router(prompts.router, prefix="/api/prompts", tags=["prompts"])
-app.include_router(
-    references.public_router, prefix="/api/public/refs", tags=["references"]
-)
+app.include_router(references.public_router, prefix="/api/public/refs", tags=["references"])
 
 
 @app.get("/api/health")

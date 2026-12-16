@@ -61,6 +61,40 @@
 
 打开 http://localhost:3000 。
 
+## 开发与测试
+
+开发依赖（pytest、ruff）装法同上：
+
+    python -m pip install --target .deps -r api\requirements-dev.txt
+
+后端检查（在 api 目录下）：
+
+    $env:PYTHONPATH = "$PWD\..\.deps"
+    python -m ruff check .            # lint
+    python -m ruff format .           # 格式化
+    python -m pytest --cov            # 测试 + 覆盖率
+
+测试不依赖真实中转：tests/fakes.py 里的模拟中转站（httpx.MockTransport）扮演方舟兼容与 OpenAI 视频两种协议，调度器端到端测试会用 ffmpeg 现生成一段测试视频，本机没有 ffmpeg 时这部分自动跳过。
+
+前端检查（在 web 目录下）：
+
+    npm run lint
+    npm run typecheck
+    npm run build
+
+提交前检查（可选，和 CI 一致）：
+
+    pip install pre-commit
+    pre-commit install
+
+CI（.github/workflows/ci.yml）在每次推送 main 和每个 PR 上跑三项：后端 ruff + pytest（覆盖率不得低于 55%）、前端 eslint + tsc + build、gitleaks 扫描完整 git 历史。
+
+### 协作约定
+
+- main 只通过 PR 合并，CI 全绿才能合。
+- 提交信息用 Conventional Commits：`feat:` `fix:` `test:` `style:` `chore:` `docs:`。
+- 平台地址、单价、API Key 等公司信息只通过设置页存进数据库，不写进代码、文档和测试。
+
 ## 配置
 
 复制 .env.example 为 .env：
@@ -126,6 +160,6 @@
 
 ## 注意
 
-- app.db、data/、.env、.deps/、web/node_modules 均不入库。
+- app.db、data/、.env、.deps/、web/node_modules、.claude/ 均不入库。
 - 上游视频 URL 通常 24 小时过期，平台在任务成功时立即下载落盘。
 - Seedance 生成耗时波动较大，实测 2.5 到 20 分钟，取决于上游排队。

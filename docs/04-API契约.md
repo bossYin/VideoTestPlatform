@@ -81,12 +81,17 @@ Base：`/api`。全部 JSON，时间 ISO-8601 UTC。登录态走 HttpOnly Cookie
 ```
 密钥用 Fernet 加密存库，响应只回尾号。
 
+`GET /api/providers?modality=video|text` 只列出视频生成或代码生成平台；每个平台返回 `modality` 字段。
+`GET /api/providers/protocols` 列出可选协议，每项带 `modality`、默认鉴权头和接口路径。已有平台不能在视频生成和代码生成之间切换协议。
+
 ### POST /api/providers/{id}/probe
 发一个最小合法请求（或只做鉴权探测），返回：
 ```json
 { "ok": true, "latency_ms": 320, "message": "鉴权通过" }
 ```
 失败时 `ok=false` 并带 `error.code`。
+
+代码生成平台的连通测试先请求模型列表（`GET /v1/models`），能解析出 `{"data": [...]}` 时返回 `models`；拿不到列表时用第一个已启用模型发一条极小的对话。返回的不是 JSON（例如网关的网页）时报 `UNEXPECTED_RESPONSE`。
 
 ### 模型管理
 
@@ -246,7 +251,67 @@ data: {}
 ### GET /api/batches/{id}/export.xlsx
 列：任务 ID、平台、模型、提示词、比例、时长、分辨率、状态、耗时、成本、实际宽高、实际时长、码率、编码器、SHA256、检测结论、红灯项、四维评分、备注。
 
-## 4.12 错误码
+## 4.12 代码生成模型测评
+
+接口路径沿用 `/api/text/*`（代码里统称 text），需登录。
+
+### GET /api/text/suites
+可用题库列表。格式错误的私有题库也会列出，带 `error` 说明原因。
+```json
+[{
+  "id": "default", "name": "默认题库", "version": "a002498e50b4", "builtin": true,
+  "items": {"fingerprint": 8},
+  "tiers": [{"key": "quick", "label": "快速", "calls_per_model": 10}]
+}]
+```
+
+### GET /api/text/targets
+按标准模型分组列出代码生成模型，并标出每组会自动带上的参照。
+```json
+[{
+  "canonical_model": "deepseek-v3",
+  "reference": {"provider_model_id": 2, "label": "参照平台 / DeepSeek V3", "tier": "A"},
+  "models": [{"id": 3, "alias": "DeepSeek V3", "provider_name": "某中转", "enabled": true, "is_reference": false}]
+}]
+```
+
+### POST /api/text/batches
+```json
+{ "name": "", "model_ids": [3], "suite_id": "default", "tier": "quick" }
+```
+返回：
+```json
+{ "batch_id": "tb_...", "job_count": 18, "channels": 2, "references": 1, "estimated_cost": 0.009, "suite_version": "a002498e50b4" }
+```
+同一标准模型下的参照通道（A 优先于 B）自动加入；不支持思考的模型跳过思考题。
+
+### GET /api/text/batches
+分页列出代码生成批次，字段同视频批次列表，另有 `suite_id`、`tier`。视频的 `/api/batches` 不再返回代码生成批次。
+
+### GET /api/text/batches/{id}
+报告：批次进度和每个通道的结果。
+```json
+{
+  "id": "tb_...", "status": "done", "total_jobs": 18, "finished_jobs": 18,
+  "channels": [{
+    "provider_name": "某中转", "alias": "DeepSeek V3", "is_reference": false,
+    "compared_with": {"label": "参照平台 / DeepSeek V3", "tier": "A"},
+    "fingerprint": {
+      "level": "warn",
+      "tokenizer": {"status": "offset", "offset": 9, "note": "每段都比参照多 9 个 token，疑似被注入了系统提示词", "items": []},
+      "reasoning": {"status": "skipped"}, "cache": {"status": "suspect"}, "model_name": {"status": "ok"}
+    },
+    "perf": {"ttft_p50_ms": 209, "ttft_p90_ms": 219, "speed_p50_tps": 90.9, "error_rate": 0.0, "cost": 0.0016},
+    "usage_check": {"status": "ok", "ratio": 1.0}
+  }]
+}
+```
+`fingerprint.level`：`ok` 正常 / `info` 提示 / `warn` 可疑 / `bad` 异常。
+
+### POST /api/text/batches/{id}/cancel
+还没发出的调用不再发送，正在进行的会跑完。
+
+## 4.13 错误码
 
 | code | HTTP | 含义 |
 |---|---|---|
@@ -264,6 +329,9 @@ data: {}
 | `PROVIDER_ERROR` | 502 | 其他上游错误 |
 | `ASSET_DOWNLOAD_FAILED` | 500 | 视频下载失败 |
 | `ASSET_EXPIRED` | 410 | 上游链接已过期 |
+| `UNEXPECTED_RESPONSE` | 502 | 代码生成平台返回的不是预期格式（如网关网页） |
+| `TIMEOUT` / `NETWORK` | — | 代码生成调用超时或网络错误，记在 `text_jobs.error_code`，自动重试 |
+| `SUITE_CHANGED` | — | 建批次后题库被修改，未执行的任务失败 |
 | `INTERNAL` | 500 | 未预期错误 |
 
 上游错误统一映射到上表，原始报文放 `jobs.raw_response_json`，详情页可展开。

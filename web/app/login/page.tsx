@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { api, ApiError, User } from "../../lib/api";
+import { IconFilm } from "../../components/icons";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -30,36 +31,76 @@ export default function LoginPage() {
 
   return (
     <div className="login-wrap">
-      <div className="card login-card">
-        <h1 className="title">视频生成测试平台</h1>
-        <p className="muted" style={{ margin: "0 0 24px" }}>
-          请使用管理员分配的账号登录
-        </p>
-        {error ? <div className="alert alert-error">{error}</div> : null}
-        <form onSubmit={submit}>
-          <div className="field">
-            <label>用户名</label>
-            <input
-              type="text"
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              autoComplete="username"
-            />
+      <section className="login-art">
+        <div className="sb-brand" style={{ padding: 0 }}>
+          <span className="sb-logo">
+            <IconFilm size={18} />
+          </span>
+          <span className="sb-brand-text">
+            <span className="sb-brand-name">视频生成测试平台</span>
+            <span className="sb-brand-sub">Video Bench</span>
+          </span>
+        </div>
+        <div>
+          <h2 className="login-headline">
+            同一句提示词，
+            <br />
+            <em>多家平台同屏对比</em>
+          </h2>
+          <p className="login-lede">
+            一次提交多个中转平台与模型，实时追踪生成进度，逐帧同步播放对比，并自动完成画质与一致性检测。
+          </p>
+          <div className="film-strip">
+            <div>
+              <i />
+              平台 A · 已完成
+            </div>
+            <div>
+              <i />
+              平台 B · 生成中
+            </div>
+            <div>
+              <i />
+              平台 C · 已完成
+            </div>
           </div>
-          <div className="field">
-            <label>密码</label>
-            <input
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              autoComplete="current-password"
-            />
-          </div>
-          <button className="btn btn-primary btn-block" style={{ marginTop: 4, padding: "10px 14px" }} disabled={loading}>
-            {loading ? "登录中…" : "登录"}
-          </button>
-        </form>
-      </div>
+        </div>
+        <div className="login-foot">内部工具 · 仅限授权成员使用</div>
+      </section>
+
+      <section className="login-pane">
+        <div className="login-card">
+          <h1 className="title">欢迎回来</h1>
+          <p className="muted" style={{ margin: "0 0 28px", fontSize: 14 }}>
+            请使用管理员分配的账号登录
+          </p>
+          {error ? <div className="alert alert-error">{error}</div> : null}
+          <form onSubmit={submit}>
+            <div className="field">
+              <label>用户名</label>
+              <input
+                type="text"
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                autoComplete="username"
+              />
+            </div>
+            <div className="field">
+              <label>密码</label>
+              <input
+                type="password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                autoComplete="current-password"
+                placeholder="输入密码"
+              />
+            </div>
+            <button className="btn btn-primary btn-block btn-lg" style={{ marginTop: 8 }} disabled={loading}>
+              {loading ? "登录中…" : "登录"}
+            </button>
+          </form>
+        </div>
+      </section>
     </div>
   );
 }

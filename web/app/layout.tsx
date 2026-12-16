@@ -12,7 +12,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="zh-CN">
       <body>
         <TopNav />
-        {children}
+        <main className="app-main">{children}</main>
       </body>
     </html>
   );

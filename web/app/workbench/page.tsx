@@ -16,6 +16,7 @@ import {
   BILLING_LABELS,
   upload,
 } from "../../lib/api";
+import { IconBook, IconSave, IconSpark, IconUpload, IconX } from "../../components/icons";
 
 type RefItem = {
   key: string;
@@ -320,17 +321,23 @@ export default function WorkbenchPage() {
   if (loading) {
     return (
       <div className="shell">
-        <p className="muted">加载中…</p>
+        <div className="loading">
+          <span className="spinner" />
+          加载中…
+        </div>
       </div>
     );
   }
+
+  const activeProviders = providers.filter((item) => selectedProviders.includes(item.id));
 
   return (
     <div className="shell">
       <div className="topbar">
         <div>
+          <div className="eyebrow">工作区 / 新建测试</div>
           <h1 className="title">新建测试</h1>
-          <div className="muted">选平台和模型，写好提示词，提交后自动进入任务墙</div>
+          <div className="subtitle">选平台和模型，写好提示词，提交后自动进入任务墙</div>
         </div>
       </div>
 
@@ -339,7 +346,14 @@ export default function WorkbenchPage() {
       <div className="two-col">
         <div>
           <div className="card">
-            <h2 className="section-title">平台</h2>
+            <div className="card-head">
+              <h2 className="section-title">
+                <span className="step-num">1</span>选择平台
+                <span className="count">
+                  {selectedProviders.length}/{providers.length}
+                </span>
+              </h2>
+            </div>
             <div className="grid grid-3">
               {providers.map((item) => {
                 const reason = unsupportedReason(item);
@@ -366,19 +380,31 @@ export default function WorkbenchPage() {
                   </div>
                 );
               })}
-              {providers.length === 0 ? (
-                <p className="muted">还没有可用平台，请先在设置中添加。</p>
-              ) : null}
             </div>
+            {providers.length === 0 ? (
+              <div className="empty" style={{ padding: "28px 12px" }}>
+                <div className="empty-title">还没有可用平台</div>
+                <div>请先在「设置 · 中转平台」中添加</div>
+              </div>
+            ) : null}
           </div>
 
           <div className="card">
-            <h2 className="section-title">模型</h2>
+            <div className="card-head">
+              <h2 className="section-title">
+                <span className="step-num">2</span>选择模型
+                <span className="count">已选 {chosen.length}</span>
+              </h2>
+            </div>
             <div className="grid grid-2">
-              {providers
-                .filter((item) => selectedProviders.includes(item.id))
-                .map((provider) =>
-                  (models[provider.id] || []).map((model) => (
+              {activeProviders.map((provider) => {
+                const list = models[provider.id] || [];
+                if (list.length === 0) return null;
+                return [
+                  <div className="option-group-label" key={"g" + provider.id}>
+                    {provider.name}
+                  </div>,
+                  ...list.map((model) => (
                     <div
                       key={model.id}
                       className={"option" + (selectedModels.includes(model.id) ? " active" : "")}
@@ -398,26 +424,18 @@ export default function WorkbenchPage() {
                       </div>
                       <span className="option-side">{BILLING_LABELS[model.price_unit] || model.price_unit}</span>
                     </div>
-                  ))
-                )}
+                  )),
+                ];
+              })}
             </div>
+            {activeProviders.length === 0 ? <p className="muted" style={{ margin: 0 }}>先在上方选择至少一个平台</p> : null}
           </div>
 
           <div className="card">
             <div className="card-head">
-              <h2 className="section-title">提示词</h2>
-              <div className="row-actions">
-                <button className="btn btn-sm" onClick={() => setLibrary({ open: true, saveText: null })}>
-                  从提示词库选
-                </button>
-                <button
-                  className="btn btn-sm"
-                  disabled={!prompt.trim()}
-                  onClick={() => setLibrary({ open: true, saveText: prompt })}
-                >
-                  存入提示词库
-                </button>
-              </div>
+              <h2 className="section-title">
+                <span className="step-num">3</span>提示词与参考素材
+              </h2>
             </div>
             <PromptLibrary
               open={library.open}
@@ -428,20 +446,40 @@ export default function WorkbenchPage() {
                 setPrompt(body);
               }}
             />
-            <textarea
-              value={prompt}
-              onChange={(e) => setPrompt(e.target.value)}
-              placeholder="描述画面内容、风格、镜头运动…"
-              maxLength={2000}
-            />
-            <div className="counter muted">{prompt.length} / 2000</div>
+            <div className="prompt-editor">
+              <textarea
+                value={prompt}
+                onChange={(e) => setPrompt(e.target.value)}
+                placeholder="描述画面内容、风格、镜头运动…"
+                maxLength={2000}
+              />
+              <div className="prompt-editor-foot">
+                <span className="muted num">{prompt.length} / 2000</span>
+                <div className="row-actions">
+                  <button className="btn btn-sm btn-ghost" onClick={() => setLibrary({ open: true, saveText: null })}>
+                    <IconBook size={14} />
+                    从提示词库选
+                  </button>
+                  <button
+                    className="btn btn-sm btn-ghost"
+                    disabled={!prompt.trim()}
+                    onClick={() => setLibrary({ open: true, saveText: prompt })}
+                  >
+                    <IconSave size={14} />
+                    存入提示词库
+                  </button>
+                </div>
+              </div>
+            </div>
 
-            <div className="field" style={{ marginTop: 16 }}>
-              <label>参考素材（可选）</label>
-              <div className="muted" style={{ marginBottom: 8 }}>
+            <div className="field" style={{ marginTop: 20, marginBottom: 0 }}>
+              <label>
+                参考素材 <span className="muted" style={{ fontWeight: 500 }}>· 可选</span>
+              </label>
+              <div className="muted" style={{ marginBottom: 10 }}>
                 模仿爆款时可以上传参考图 / 首帧图 / 参考视频。不支持的平台会自动取消勾选。
               </div>
-              <div className="row-actions" style={{ alignItems: "center" }}>
+              <div className="dropzone">
                 <input
                   ref={fileInput}
                   type="file"
@@ -451,27 +489,28 @@ export default function WorkbenchPage() {
                   onChange={(e) => onFiles(e.target.files)}
                 />
                 <button className="btn" disabled={uploading} onClick={() => fileInput.current?.click()}>
+                  <IconUpload size={15} />
                   {uploading ? "上传中…" : "上传图片 / 视频"}
                 </button>
-                <span className="muted">或粘贴链接</span>
-                <select
-                  value={linkKind}
-                  onChange={(e) => setLinkKind(e.target.value as "image" | "video")}
-                  style={{ width: 90 }}
-                >
-                  <option value="image">图片</option>
-                  <option value="video">视频</option>
-                </select>
-                <input
-                  type="url"
-                  value={linkUrl}
-                  onChange={(e) => setLinkUrl(e.target.value)}
-                  placeholder="https://..."
-                  style={{ flex: 1, minWidth: 180 }}
-                />
-                <button className="btn" onClick={addLink} disabled={!linkUrl.trim()}>
-                  添加
-                </button>
+                <span className="dropzone-divider">或</span>
+                <div className="link-input">
+                  <select value={linkKind} onChange={(e) => setLinkKind(e.target.value as "image" | "video")}>
+                    <option value="image">图片</option>
+                    <option value="video">视频</option>
+                  </select>
+                  <input
+                    type="url"
+                    value={linkUrl}
+                    onChange={(e) => setLinkUrl(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") addLink();
+                    }}
+                    placeholder="粘贴素材链接 https://..."
+                  />
+                  <button className="btn" onClick={addLink} disabled={!linkUrl.trim()}>
+                    添加
+                  </button>
+                </div>
               </div>
               {refs.length ? (
                 <div className="ref-list">
@@ -483,8 +522,12 @@ export default function WorkbenchPage() {
                       ) : (
                         <video src={item.preview} muted playsInline preload="metadata" />
                       )}
+                      <span className="ref-kind">{item.kind === "image" ? "图片" : "视频"}</span>
+                      <button className="ref-remove" onClick={() => removeRef(item.key)} title="移除" aria-label="移除">
+                        <IconX size={13} />
+                      </button>
                       <div className="ref-body">
-                        <span title={item.name} style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                        <span className="ref-name" title={item.name}>
                           {item.name}
                         </span>
                         {item.kind === "image" ? (
@@ -501,13 +544,6 @@ export default function WorkbenchPage() {
                         {item.needsPublic ? (
                           <span className="chip-note">上传的视频需管理员配置公网地址，建议改用链接</span>
                         ) : null}
-                        <span
-                          className="muted"
-                          style={{ cursor: "pointer", color: "#b91c1c" }}
-                          onClick={() => removeRef(item.key)}
-                        >
-                          移除
-                        </span>
                       </div>
                     </div>
                   ))}
@@ -522,12 +558,15 @@ export default function WorkbenchPage() {
                 <div className="notice">首帧 / 尾帧模式下不能再加参考图或参考视频。</div>
               ) : null}
             </div>
-
           </div>
 
           <div className="card">
-            <h2 className="section-title">生成参数</h2>
-            <div>
+            <div className="card-head">
+              <h2 className="section-title">
+                <span className="step-num">4</span>生成参数
+              </h2>
+            </div>
+            <div className="param-grid">
               <div className="field">
                 <label>比例</label>
                 <div className="chip-row">
@@ -536,6 +575,20 @@ export default function WorkbenchPage() {
                       key={value}
                       className={"chip" + (ratio === value ? " active" : "")}
                       onClick={() => setRatio(value)}
+                    >
+                      {value}
+                    </span>
+                  ))}
+                </div>
+              </div>
+              <div className="field">
+                <label>分辨率</label>
+                <div className="chip-row">
+                  {resolutionOptions.map((value) => (
+                    <span
+                      key={value}
+                      className={"chip" + (resolution === value ? " active" : "")}
+                      onClick={() => setResolution(value)}
                     >
                       {value}
                     </span>
@@ -557,66 +610,67 @@ export default function WorkbenchPage() {
                 </div>
               </div>
               <div className="field">
-                <label>分辨率</label>
+                <label>每个组合生成条数</label>
                 <div className="chip-row">
-                  {resolutionOptions.map((value) => (
+                  {[1, 2, 3].map((value) => (
                     <span
                       key={value}
-                      className={"chip" + (resolution === value ? " active" : "")}
-                      onClick={() => setResolution(value)}
+                      className={"chip" + (count === value ? " active" : "")}
+                      onClick={() => setCount(value)}
                     >
-                      {value}
+                      × {value}
                     </span>
                   ))}
                 </div>
               </div>
             </div>
 
-            <div className="field" style={{ marginBottom: 0 }}>
-              <label>每个组合生成条数</label>
-              <div className="chip-row">
-                {[1, 2, 3].map((value) => (
-                  <span
-                    key={value}
-                    className={"chip" + (count === value ? " active" : "")}
-                    onClick={() => setCount(value)}
-                  >
-                    {value}
-                  </span>
-                ))}
-              </div>
-            </div>
-
-            <div className="field" style={{ marginTop: 16, marginBottom: 0 }}>
-              <label className="checkbox" style={{ fontWeight: 500 }}>
-                <input type="checkbox" checked={sameSeed} onChange={(e) => setSameSeed(e.target.checked)} />
-                各平台使用相同的随机种子（推荐）
-              </label>
-              <div className="hint">
-                同样的提示词和种子，走同一个官方模型的渠道出来的画面通常很接近；某家明显不同，就要留意是否换了模型。
-              </div>
-            </div>
+            <label className="toggle-row">
+              <input type="checkbox" checked={sameSeed} onChange={(e) => setSameSeed(e.target.checked)} />
+              <span>
+                <strong>各平台使用相同的随机种子（推荐）</strong>
+                <span className="hint" style={{ display: "block", marginTop: 3 }}>
+                  同样的提示词和种子，走同一个官方模型的渠道出来的画面通常很接近；某家明显不同，就要留意是否换了模型。
+                </span>
+              </span>
+            </label>
           </div>
         </div>
 
         <div className="estimate">
-          <div className="card">
+          <div className="summary-card">
             <h2 className="section-title">本次预估</h2>
-            <div className="estimate-row">
-              <span>任务数</span>
-              <strong>{jobCount}</strong>
+            <div className="summary-hero">
+              <div>
+                <span>任务数</span>
+                <strong>
+                  {jobCount}
+                  <small>条</small>
+                </strong>
+              </div>
+              <div>
+                <span>预估耗时</span>
+                <strong style={{ fontSize: estimate.seconds ? 22 : 26 }}>
+                  {estimate.seconds ? formatMs(estimate.seconds * 1000) : "-"}
+                </strong>
+              </div>
             </div>
+            {chosen.length ? (
+              <ul className="summary-list">
+                {chosen.map((m) => (
+                  <li key={m.id}>
+                    <span>{m.alias}</span>
+                    <span>× {count}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
             <div className="estimate-row">
-              <span>预估耗时</span>
-              <strong>{formatMs(estimate.seconds * 1000)}</strong>
+              <span>参数</span>
+              <strong className="num">
+                {ratio} · {duration}s · {resolution}
+              </strong>
             </div>
-            <p className="muted" style={{ marginTop: 2, marginBottom: 8 }}>
-              {jobCount === 0
-                ? "先选模型"
-                : estimate.history
-                ? "基于 " + estimate.samples + " 条历史 P50"
-                : "历史样本不足，按 5 分钟/波估算"}
-            </p>
             <div className="estimate-row">
               <span>计费方式</span>
               <strong>
@@ -625,16 +679,26 @@ export default function WorkbenchPage() {
                   : "-"}
               </strong>
             </div>
+            <div className="estimate-row">
+              <span>参考素材</span>
+              <strong>{refs.length ? refs.length + " 份" : "无"}</strong>
+            </div>
             <button
-              className="btn btn-primary"
-              style={{ width: "100%", marginTop: 16 }}
+              className="btn btn-primary btn-lg btn-block"
+              style={{ marginTop: 14 }}
               disabled={submitting || jobCount === 0}
               onClick={submit}
             >
+              <IconSpark size={17} />
               {submitting ? "提交中…" : "开始生成"}
             </button>
-            <p className="muted" style={{ marginTop: 12 }}>
-              提交后自动跳转任务墙，生成进度实时更新。
+            <p className="summary-note" style={{ marginTop: 12 }}>
+              {jobCount === 0
+                ? "先选择至少一个模型。"
+                : estimate.history
+                ? "耗时基于 " + estimate.samples + " 条历史 P50 估算。"
+                : "历史样本不足，按 5 分钟/波估算。"}
+              提交后自动跳转任务墙，进度实时更新。
             </p>
           </div>
         </div>

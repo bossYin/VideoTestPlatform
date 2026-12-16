@@ -15,7 +15,10 @@ export default function Home() {
 
   return (
     <div className="shell">
-      <p className="muted">加载中…</p>
+      <div className="loading">
+          <span className="spinner" />
+          加载中…
+        </div>
     </div>
   );
 }

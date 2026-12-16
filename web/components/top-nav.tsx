@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { api, User } from "../lib/api";
+import { IconFilm, IconLayers, IconLogout, IconPlus, IconSettings, IconSpark } from "./icons";
 
 export default function TopNav() {
   const pathname = usePathname();
@@ -28,40 +29,55 @@ export default function TopNav() {
   }
 
   const batchesActive =
-    pathname === "/runs" ||
-    pathname.startsWith("/runs/") ||
-    pathname === "/compare";
+    pathname === "/runs" || pathname.startsWith("/runs/") || pathname === "/compare";
+
+  const name = user ? user.display_name || user.username : "";
 
   return (
-    <div className="nav">
-      <div className="nav-inner">
-        <Link href="/workbench" className="nav-brand">
-          视频生成测试平台
+    <aside className="sidebar">
+      <Link href="/workbench" className="sb-brand">
+        <span className="sb-logo">
+          <IconFilm size={18} />
+        </span>
+        <span className="sb-brand-text">
+          <span className="sb-brand-name">视频生成测试平台</span>
+          <span className="sb-brand-sub">Video Bench</span>
+        </span>
+      </Link>
+
+      <Link href="/workbench" className="sb-cta">
+        <IconPlus size={16} />
+        新建测试
+      </Link>
+
+      <div className="sb-label">工作区</div>
+      <nav className="sb-nav">
+        <Link href="/workbench" className={"sb-link" + (pathname === "/workbench" ? " active" : "")}>
+          <IconSpark size={17} />
+          <span>新建测试</span>
         </Link>
-        <Link
-          href="/workbench"
-          className={"nav-link" + (pathname === "/workbench" ? " active" : "")}
-        >
-          新建测试
+        <Link href="/runs" className={"sb-link" + (batchesActive ? " active" : "")}>
+          <IconLayers size={17} />
+          <span>历史批次</span>
         </Link>
-        <Link
-          href="/runs"
-          className={"nav-link" + (batchesActive ? " active" : "")}
-        >
-          历史批次
+        <Link href="/settings" className={"sb-link" + (pathname === "/settings" ? " active" : "")}>
+          <IconSettings size={17} />
+          <span>设置</span>
         </Link>
-        <Link
-          href="/settings"
-          className={"nav-link" + (pathname === "/settings" ? " active" : "")}
-        >
-          设置
-        </Link>
-        <span className="nav-spacer" />
-        {user ? <span className="muted nav-user">{user.display_name || user.username}</span> : null}
-        <button className="btn btn-sm" onClick={logout}>
-          退出
+      </nav>
+
+      <div className="sb-spacer" />
+
+      <div className="sb-foot">
+        <span className="avatar">{name ? name.slice(0, 1).toUpperCase() : "·"}</span>
+        <div className="sb-user">
+          <div className="sb-user-name">{name || "未登录"}</div>
+          <div className="sb-user-role">{user ? (user.role === "admin" ? "管理员" : "成员") : ""}</div>
+        </div>
+        <button className="sb-icon-btn" onClick={logout} title="退出登录" aria-label="退出登录">
+          <IconLogout size={16} />
         </button>
       </div>
-    </div>
+    </aside>
   );
 }

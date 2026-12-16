@@ -57,7 +57,10 @@ function SettingsInner() {
   if (!user) {
     return (
       <div className="shell">
-        <p className="muted">加载中…</p>
+        <div className="loading">
+          <span className="spinner" />
+          加载中…
+        </div>
       </div>
     );
   }
@@ -69,8 +72,9 @@ function SettingsInner() {
     <div className="shell">
       <div className="topbar">
         <div>
+          <div className="eyebrow">系统 / 设置</div>
           <h1 className="title">设置</h1>
-          <div className="muted">
+          <div className="subtitle">
             {isAdmin ? "管理中转平台、密钥、模型和账号" : "普通成员只能修改自己的密码；平台和模型由管理员维护"}
           </div>
         </div>
@@ -108,7 +112,10 @@ export default function SettingsPage() {
     <Suspense
       fallback={
         <div className="shell">
-          <p className="muted">加载中…</p>
+          <div className="loading">
+          <span className="spinner" />
+          加载中…
+        </div>
         </div>
       }
     >

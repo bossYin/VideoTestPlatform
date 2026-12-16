@@ -1,8 +1,21 @@
 "use client";
 
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { useSearchParams, useRouter } from "next/navigation";
 import { api, ApiError, BatchDetail, BILLING_LABELS, formatMs, summarizeChecks } from "../../lib/api";
+import {
+  IconArrowLeft,
+  IconColumns,
+  IconDownload,
+  IconMute,
+  IconPause,
+  IconPlay,
+  IconStepBack,
+  IconStepForward,
+  IconVolume,
+  IconZoom,
+} from "../../components/icons";
 
 const VERDICT_LABELS: Record<string, string> = { green: "绿", yellow: "黄", red: "红" };
 
@@ -123,20 +136,36 @@ function CompareInner() {
   if (!detail) {
     return (
       <div className="shell">
-        <p className="muted">加载中…</p>
+        <div className="loading">
+          <span className="spinner" />
+          加载中…
+        </div>
       </div>
     );
   }
+
+  const progress = duration ? Math.min(100, (time / duration) * 100) : 0;
 
   return (
     <div className="shell">
       <div className="topbar">
         <div>
-          <h1 className="title">对比 · {detail.batch.name}</h1>
-          <div className="muted">已选 {chosen.length} / 4，最多同时对比 4 条</div>
+          <div className="eyebrow">
+            <Link href="/runs">
+              <IconArrowLeft size={13} />
+              历史批次
+            </Link>
+            <span>/</span>
+            <Link href={"/runs/" + batchId}>任务墙</Link>
+            <span>/</span>
+            <span>对比</span>
+          </div>
+          <h1 className="title">{detail.batch.name}</h1>
+          <div className="subtitle">已选 {chosen.length} / 4 条，所有画面同步播放、同步拖动</div>
         </div>
         <div className="topbar-actions">
           <a className="btn" href={"/api/batches/" + batchId + "/export.xlsx"}>
+            <IconDownload size={15} />
             导出 Excel
           </a>
           <button className="btn" onClick={() => router.push("/runs/" + batchId)}>
@@ -145,128 +174,161 @@ function CompareInner() {
         </div>
       </div>
 
-      {detail.prompt?.trim() ? (
-        <>
-          <div className="card">
-            <div className="section-title">本批提示词</div>
-            <div className="batch-prompt" title={detail.prompt.trim()}>
-              {detail.prompt.trim()}
-            </div>
-          </div>
-          <div style={{ height: 16 }} />
-        </>
-      ) : null}
-
       <div className="card">
-        <div className="section-title">选择视频</div>
+        <div className="card-head">
+          <h2 className="section-title">
+            选择视频<span className="count">{readyJobs.length} 条可播放</span>
+          </h2>
+          <span className="muted">最多同时对比 4 条</span>
+        </div>
         <div className="chip-row">
-          {readyJobs.map((job) => (
-            <span
-              key={job.id}
-              className={"chip" + (selected.includes(job.id) ? " active" : "")}
-              onClick={() => toggleJob(job.id)}
-            >
-              {job.provider} · {job.model}
-            </span>
-          ))}
+          {readyJobs.map((job) => {
+            const idx = chosen.findIndex((c) => c.id === job.id);
+            return (
+              <span
+                key={job.id}
+                className={"chip pick-chip" + (idx >= 0 ? " active" : "")}
+                onClick={() => toggleJob(job.id)}
+              >
+                {idx >= 0 ? <span className="pick-idx">{idx + 1}</span> : null}
+                {job.provider} · {job.model}
+              </span>
+            );
+          })}
           {readyJobs.length === 0 ? <span className="muted">本批次还没有可播放的视频</span> : null}
         </div>
+        {detail.prompt?.trim() ? (
+          <div className="batch-prompt" style={{ marginTop: 16, fontSize: 14 }} title={detail.prompt.trim()}>
+            {detail.prompt.trim()}
+          </div>
+        ) : null}
       </div>
 
-      <div style={{ height: 16 }} />
+      <div className="theater" style={{ marginTop: 16 }}>
+        {chosen.length > 0 ? (
+          <>
+            <div className="compare-grid" data-count={chosen.length}>
+              {chosen.map((job, index) => (
+                <div className="compare-cell" key={job.id}>
+                  <span className="compare-label">
+                    <b>{index + 1}</b>
+                    {job.provider} · {job.model}
+                  </span>
+                  <video
+                    ref={(element) => {
+                      refs.current[index] = element;
+                    }}
+                    src={job.video_url || undefined}
+                    muted={muted}
+                    playsInline
+                    preload="metadata"
+                    style={{ transform: zoom ? "scale(2)" : "scale(1)" }}
+                    onTimeUpdate={() => onMasterTime(index)}
+                    onLoadedMetadata={(event) => {
+                      if (index === 0) setDuration(event.currentTarget.duration);
+                    }}
+                    onEnded={() => {
+                      if (index === 0) setPlaying(false);
+                    }}
+                  />
+                </div>
+              ))}
+            </div>
+
+            <input
+              type="range"
+              min={0}
+              max={duration || 0}
+              step={0.01}
+              value={time}
+              onChange={(event) => seekAll(Number(event.target.value))}
+              className="seek"
+              style={{ ["--p" as string]: progress + "%" }}
+            />
+
+            <div className="player-bar">
+              <button className="player-btn" onClick={() => step(-1)} title="后退 1 帧">
+                <IconStepBack size={14} />
+              </button>
+              <button
+                className="player-btn primary"
+                onClick={playing ? pauseAll : playAll}
+                title={playing ? "暂停" : "播放"}
+              >
+                {playing ? <IconPause size={16} /> : <IconPlay size={16} />}
+              </button>
+              <button className="player-btn" onClick={() => step(1)} title="前进 1 帧">
+                <IconStepForward size={14} />
+              </button>
+              <span className="player-time">
+                <b>{time.toFixed(2)}s</b> / {duration ? duration.toFixed(2) : "-"}s
+              </span>
+              <span className="player-spacer" />
+              <span className="player-seg">
+                {[0.25, 0.5, 1].map((value) => (
+                  <button
+                    key={value}
+                    className={"player-btn" + (speed === value ? " active" : "")}
+                    onClick={() => changeSpeed(value)}
+                  >
+                    {value}x
+                  </button>
+                ))}
+              </span>
+              <button
+                className={"player-btn" + (zoom ? " active" : "")}
+                onClick={() => setZoom((prev) => !prev)}
+                title="局部放大"
+              >
+                <IconZoom size={15} />
+                放大
+              </button>
+              <button
+                className="player-btn"
+                onClick={() => setMuted((prev) => !prev)}
+                title={muted ? "取消静音" : "静音"}
+              >
+                {muted ? <IconMute size={15} /> : <IconVolume size={15} />}
+              </button>
+            </div>
+          </>
+        ) : (
+          <div className="theater-empty">
+            <IconColumns size={28} />
+            <div style={{ marginTop: 10 }}>在上方选择 1–4 条视频开始对比</div>
+          </div>
+        )}
+      </div>
 
       {chosen.length > 0 ? (
-        <div className="card">
-          <div className="compare-controls" style={{ marginBottom: 12 }}>
-            <button className="btn btn-primary" onClick={playing ? pauseAll : playAll}>
-              {playing ? "暂停" : "播放"}
-            </button>
-            <button className="btn" onClick={() => step(-1)}>
-              -1 帧
-            </button>
-            <button className="btn" onClick={() => step(1)}>
-              +1 帧
-            </button>
-            <button className="btn" onClick={() => changeSpeed(0.25)}>
-              0.25x
-            </button>
-            <button className="btn" onClick={() => changeSpeed(0.5)}>
-              0.5x
-            </button>
-            <button className="btn" onClick={() => changeSpeed(1)}>
-              1x
-            </button>
-            <button className="btn" onClick={() => setMuted((prev) => !prev)}>
-              {muted ? "取消静音" : "静音"}
-            </button>
-            <button className="btn" onClick={() => setZoom((prev) => !prev)}>
-              {zoom ? "取消放大" : "局部放大"}
-            </button>
-            <span className="muted">
-              {time.toFixed(2)}s / {duration ? duration.toFixed(2) : "-"}s · {speed}x
-            </span>
-          </div>
-
-          <input
-            type="range"
-            min={0}
-            max={duration || 0}
-            step={0.01}
-            value={time}
-            onChange={(event) => seekAll(Number(event.target.value))}
-            className="seek"
-          />
-
-          <div className="compare-grid" data-count={chosen.length}>
-            {chosen.map((job, index) => (
-              <div className="compare-cell" key={job.id}>
-                <span className="compare-label">
-                  {job.provider} · {job.model}
-                </span>
-                <video
-                  ref={(element) => {
-                    refs.current[index] = element;
-                  }}
-                  src={job.video_url || undefined}
-                  muted={muted}
-                  playsInline
-                  preload="metadata"
-                  style={{ transform: zoom ? "scale(2)" : "scale(1)" }}
-                  onTimeUpdate={() => onMasterTime(index)}
-                  onLoadedMetadata={(event) => {
-                    if (index === 0) setDuration(event.currentTarget.duration);
-                  }}
-                  onEnded={() => {
-                    if (index === 0) setPlaying(false);
-                  }}
-                />
-              </div>
-            ))}
-          </div>
-        </div>
-      ) : null}
-
-      <div style={{ height: 16 }} />
-
-      {chosen.length > 0 ? (
-        <div className="card">
+        <div className="card" style={{ marginTop: 16 }}>
           <div className="section-title">检测总结</div>
           <div
             className="summary-grid"
             style={{ gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))" }}
           >
-            {chosen.map((job) => {
+            {chosen.map((job, index) => {
               const sum = summarizeChecks(job.checks);
               return (
                 <div className="check-summary" key={job.id}>
                   <div className="check-summary-head">
-                    {job.provider} · {job.model}
-                  </div>
-                  <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 6 }}>
-                    {job.verdict ? <span className={"level-dot dot-" + job.verdict} /> : null}
                     <span>
+                      <span className="pick-idx" style={{ marginRight: 8, marginLeft: 0, verticalAlign: 1 }}>
+                        {index + 1}
+                      </span>
+                      {job.provider} · {job.model}
+                    </span>
+                    {job.score != null ? (
+                      <span className="score-big">
+                        {job.score}
+                        <small>分</small>
+                      </span>
+                    ) : null}
+                  </div>
+                  <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                    {job.verdict ? <span className={"level-dot dot-" + job.verdict} /> : null}
+                    <span className="muted">
                       {job.verdict ? "结论 " + (VERDICT_LABELS[job.verdict] || job.verdict) : "未检测"}
-                      {job.score != null ? " · " + job.score + " 分" : ""}
                     </span>
                   </div>
                   <div className={"check-summary-text" + (sum.fail.length ? " bad" : sum.warn.length ? " warn" : "")}>
@@ -282,7 +344,7 @@ function CompareInner() {
                   ))}
                   {sum.passed.length ? (
                     <div className="check-group">
-                      <div className="muted">已通过</div>
+                      <div className="muted" style={{ marginBottom: 4 }}>已通过</div>
                       {sum.passed.map((c) => (
                         <div className="check-line" key={c.key}>
                           <span className="level-dot dot-pass" />
@@ -305,37 +367,42 @@ function CompareInner() {
         </div>
       ) : null}
 
-      <div style={{ height: 16 }} />
-
-      <div className="card">
+      <div className="card" style={{ marginTop: 16 }}>
         <div className="section-title">元数据对比</div>
         <div className="table-wrap">
-        <table className="meta-table">
-          <thead>
-            <tr>
-              <th>平台</th>
-              <th>模型</th>
-              <th>比例</th>
-              <th>时长</th>
-              <th>分辨率</th>
-              <th>耗时</th>
-              <th>计费方式</th>
-            </tr>
-          </thead>
-          <tbody>
-            {chosen.map((job) => (
-              <tr key={job.id}>
-                <td>{job.provider}</td>
-                <td>{job.model}</td>
-                <td>{job.ratio}</td>
-                <td>{job.duration}s</td>
-                <td>{job.resolution || "-"}</td>
-                <td>{formatMs(job.latency_ms)}</td>
-                <td>{job.billing ? BILLING_LABELS[job.billing] : "-"}</td>
+          <table className="meta-table">
+            <thead>
+              <tr>
+                <th>平台</th>
+                <th>模型</th>
+                <th>比例</th>
+                <th>时长</th>
+                <th>分辨率</th>
+                <th>耗时</th>
+                <th>计费方式</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {chosen.map((job) => (
+                <tr key={job.id}>
+                  <td>{job.provider}</td>
+                  <td style={{ fontWeight: 600 }}>{job.model}</td>
+                  <td className="num">{job.ratio}</td>
+                  <td className="num">{job.duration}s</td>
+                  <td className="num">{job.resolution || "-"}</td>
+                  <td className="num">{formatMs(job.latency_ms)}</td>
+                  <td>{job.billing ? BILLING_LABELS[job.billing] : "-"}</td>
+                </tr>
+              ))}
+              {chosen.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="muted" style={{ textAlign: "center", padding: 20 }}>
+                    还没有选择视频
+                  </td>
+                </tr>
+              ) : null}
+            </tbody>
+          </table>
         </div>
       </div>
     </div>
@@ -344,7 +411,16 @@ function CompareInner() {
 
 export default function ComparePage() {
   return (
-    <Suspense fallback={<div className="shell"><p className="muted">加载中…</p></div>}>
+    <Suspense
+      fallback={
+        <div className="shell">
+          <div className="loading">
+            <span className="spinner" />
+            加载中…
+          </div>
+        </div>
+      }
+    >
       <CompareInner />
     </Suspense>
   );

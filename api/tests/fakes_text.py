@@ -210,6 +210,8 @@ class FakeTextRelay:
     auth_header: str = "Authorization"
     auth_value: str = f"Bearer {API_KEY}"
     requests: list[httpx.Request] = field(default_factory=list)
+    # 动态响应：给定请求体返回 (状态码, 响应体)；设置后优先于 responses
+    responder: Any = None
 
     def bodies(self) -> list[dict[str, Any]]:
         return [json.loads(r.content) for r in self.requests if r.method == "POST"]
@@ -226,6 +228,13 @@ class FakeTextRelay:
             return httpx.Response(200, json={"data": [{"id": m} for m in self.models]})
         if request.method != "POST":
             return httpx.Response(404, json={"error": {"message": "not found"}})
+        if self.responder is not None:
+            status, body = self.responder(json.loads(request.content))
+            if isinstance(body, bytes):
+                return httpx.Response(
+                    status, content=body, headers={"content-type": "text/event-stream"}
+                )
+            return httpx.Response(status, json=body)
         index = min(len(self.bodies()) - 1, len(self.responses) - 1)
         status, body = self.responses[index]
         if isinstance(body, bytes):
@@ -371,3 +380,16 @@ def responses_stream(text: str, *, deltas: bool = True, **kwargs: Any) -> bytes:
     done = "response.incomplete" if final["status"] == "incomplete" else "response.completed"
     events.append((done, {"type": done, "response": final}))
     return sse(events)
+
+
+class RelayRouter:
+    """按域名把请求分给不同的模拟中转站，模拟 worker 用一个 httpx 客户端访问多个平台。"""
+
+    def __init__(self, relays: dict[str, FakeTextRelay]) -> None:
+        self.relays = relays
+
+    def handler(self, request: httpx.Request) -> httpx.Response:
+        return self.relays[request.url.host].handler(request)
+
+    def client(self) -> httpx.AsyncClient:
+        return httpx.AsyncClient(transport=httpx.MockTransport(self.handler))

@@ -101,11 +101,13 @@ async def list_batches(
     _user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ) -> dict:
-    total = int(await session.scalar(select(func.count()).select_from(Batch)) or 0)
+    video = Batch.modality == "video"
+    total = int(await session.scalar(select(func.count()).select_from(Batch).where(video)) or 0)
     rows = (
         await session.execute(
             select(Batch, User.username)
             .join(User, Batch.created_by == User.id)
+            .where(video)
             .order_by(Batch.created_at.desc())
             .offset((page - 1) * size)
             .limit(size)
@@ -161,7 +163,7 @@ async def get_batch(
     session: AsyncSession = Depends(get_session),
 ) -> dict:
     batch = await session.get(Batch, batch_id)
-    if batch is None:
+    if batch is None or batch.modality == "text":
         raise AppError("NOT_FOUND", "批次不存在", 404)
 
     counts = dict(

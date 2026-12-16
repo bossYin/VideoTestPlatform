@@ -1,0 +1,139 @@
+"""文本测评接口：题库、可测模型、建批次、报告。"""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+
+from fastapi import APIRouter, Depends, Query
+from pydantic import BaseModel, Field
+from sqlalchemy import func, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from ..core.db import get_session
+from ..core.errors import AppError
+from ..deps import get_current_user
+from ..models.orm import AuditLog, Batch, TextJob, User
+from ..textbench import service
+from ..textbench.suite import list_suites
+
+router = APIRouter()
+
+
+class TextBatchCreate(BaseModel):
+    name: str = Field(default="", max_length=128)
+    model_ids: list[int] = Field(min_length=1, max_length=50)
+    suite_id: str = Field(default="default", min_length=1, max_length=64)
+    tier: str = Field(default="quick", min_length=1, max_length=16)
+
+
+@router.get("/suites")
+async def get_suites(_user: User = Depends(get_current_user)) -> list[dict]:
+    return list_suites()
+
+
+@router.get("/targets")
+async def get_targets(
+    _user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> list[dict]:
+    return await service.list_targets(session)
+
+
+@router.post("/batches", status_code=201)
+async def create_batch(
+    payload: TextBatchCreate,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> dict:
+    result = await service.create_text_batch(
+        session,
+        user,
+        name=payload.name,
+        model_ids=payload.model_ids,
+        suite_id=payload.suite_id,
+        tier=payload.tier,
+    )
+    session.add(
+        AuditLog(
+            user_id=user.id,
+            action="create_text_batch",
+            target=result["batch_id"],
+            detail_json=payload.model_dump(),
+        )
+    )
+    await session.commit()
+    return result
+
+
+@router.get("/batches")
+async def list_batches(
+    page: int = Query(default=1, ge=1),
+    size: int = Query(default=20, ge=1, le=100),
+    _user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> dict:
+    where = Batch.modality == "text"
+    total = int(await session.scalar(select(func.count()).select_from(Batch).where(where)) or 0)
+    rows = (
+        await session.execute(
+            select(Batch, User.username)
+            .join(User, Batch.created_by == User.id)
+            .where(where)
+            .order_by(Batch.created_at.desc())
+            .offset((page - 1) * size)
+            .limit(size)
+        )
+    ).all()
+    return {
+        "items": [
+            {
+                "id": b.id,
+                "name": b.name,
+                "status": b.status,
+                "suite_id": b.suite_id,
+                "tier": b.tier,
+                "total_jobs": b.total_jobs,
+                "created_by": username,
+                "created_at": b.created_at.isoformat() if b.created_at else None,
+            }
+            for b, username in rows
+        ],
+        "total": total,
+        "page": page,
+        "size": size,
+    }
+
+
+async def _text_batch(session: AsyncSession, batch_id: str) -> Batch:
+    batch = await session.get(Batch, batch_id)
+    if batch is None or batch.modality != "text":
+        raise AppError("NOT_FOUND", "测评批次不存在", 404)
+    return batch
+
+
+@router.get("/batches/{batch_id}")
+async def get_batch(
+    batch_id: str,
+    _user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> dict:
+    return await service.batch_report(session, await _text_batch(session, batch_id))
+
+
+@router.post("/batches/{batch_id}/cancel")
+async def cancel_batch(
+    batch_id: str,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> dict:
+    """取消批次：还没发出的调用不再发；正在进行的调用会跑完。"""
+    batch = await _text_batch(session, batch_id)
+    result = await session.execute(
+        update(TextJob)
+        .where(TextJob.batch_id == batch_id, TextJob.status.in_(["pending", "queued"]))
+        .values(status="cancelled", finished_at=datetime.now(UTC))
+    )
+    batch.status = "cancelled"
+    session.add(AuditLog(user_id=user.id, action="cancel_text_batch", target=batch_id))
+    await session.commit()
+    return {"cancelled": int(result.rowcount or 0)}

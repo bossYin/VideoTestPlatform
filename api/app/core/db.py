@@ -49,6 +49,26 @@ _SQLITE_COLUMNS = [
     ("jobs", "generated_at", "DATETIME", None),
     ("jobs", "idem_key", "VARCHAR(64)", None),
     ("provider_models", "input_mode", "VARCHAR(16) DEFAULT 'any'", None),
+    # 文本模型测评（docs/11 · 11.7）
+    (
+        "provider_models",
+        "modality",
+        "VARCHAR(8) NOT NULL DEFAULT 'video'",
+        "CREATE INDEX IF NOT EXISTS ix_provider_models_modality ON provider_models (modality)",
+    ),
+    ("provider_models", "is_reference", "BOOLEAN NOT NULL DEFAULT 0", None),
+    ("provider_models", "reference_tier", "VARCHAR(1)", None),
+    ("provider_models", "context_window", "INTEGER", None),
+    ("provider_models", "supports_tools", "BOOLEAN NOT NULL DEFAULT 1", None),
+    ("provider_models", "supports_reasoning", "BOOLEAN NOT NULL DEFAULT 0", None),
+    ("provider_models", "price_input", "FLOAT NOT NULL DEFAULT 0", None),
+    ("provider_models", "price_output", "FLOAT NOT NULL DEFAULT 0", None),
+    (
+        "batches",
+        "modality",
+        "VARCHAR(8) NOT NULL DEFAULT 'video'",
+        "CREATE INDEX IF NOT EXISTS ix_batches_modality ON batches (modality)",
+    ),
 ]
 
 

@@ -80,6 +80,18 @@ class ProviderModel(Base):
     input_mode: Mapped[str] = mapped_column(String(16), default="any")
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
 
+    # 模态：video 视频生成 / text 文本模型，由所属平台的协议决定
+    modality: Mapped[str] = mapped_column(String(8), default="video", index=True)
+    # 文本模型：是否作为该标准模型的参照通道，以及参照等级（A 官方 / B 可信云厂商）
+    is_reference: Mapped[bool] = mapped_column(Boolean, default=False)
+    reference_tier: Mapped[str | None] = mapped_column(String(1), nullable=True)
+    # 文本模型能力与单价（每百万 token）
+    context_window: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    supports_tools: Mapped[bool] = mapped_column(Boolean, default=True)
+    supports_reasoning: Mapped[bool] = mapped_column(Boolean, default=False)
+    price_input: Mapped[float] = mapped_column(default=0.0)
+    price_output: Mapped[float] = mapped_column(default=0.0)
+
     provider: Mapped[Provider] = relationship(back_populates="models")
 
 
@@ -102,6 +114,8 @@ class Batch(Base):
     name: Mapped[str] = mapped_column(String(128))
     created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
     status: Mapped[str] = mapped_column(String(16), default="running")
+    # 模态：video / text
+    modality: Mapped[str] = mapped_column(String(8), default="video", index=True)
     total_jobs: Mapped[int] = mapped_column(Integer, default=0)
     stats_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

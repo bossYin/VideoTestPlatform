@@ -70,7 +70,7 @@ export default function WorkbenchPage() {
     async function load() {
       try {
         await api("/api/auth/me");
-        const list = await api<Provider[]>("/api/providers");
+        const list = await api<Provider[]>("/api/providers?modality=video");
         const enabled = list.filter((item) => item.enabled);
         setProviders(enabled);
         const entries = await Promise.all(

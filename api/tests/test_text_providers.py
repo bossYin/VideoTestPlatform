@@ -182,3 +182,15 @@ async def test_video_model_cannot_be_reference(admin_client):
         json={"alias": "v", "upstream_model": "v", "is_reference": True, "reference_tier": "A"},
     )
     assert resp.status_code == 422
+
+
+async def test_video_batch_rejects_text_provider(admin_client):
+    from .test_api import batch_payload
+
+    provider = await create_text_provider(admin_client)
+    model = (await create_text_model(admin_client, provider["id"])).json()
+    resp = await admin_client.post(
+        "/api/batches", json=batch_payload(provider["id"], [model["id"]])
+    )
+    assert resp.status_code == 422
+    assert "文本模型平台" in resp.json()["error"]["message"]

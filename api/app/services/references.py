@@ -1,10 +1,11 @@
 """参考图 / 参考视频：上传落盘、批次校验、提交前解析成上游可用的地址。"""
+
 from __future__ import annotations
 
 import base64
 import hashlib
 import hmac
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -17,7 +18,12 @@ from ..core.errors import AppError
 from ..models.orm import RefFile
 from .storage import abs_path
 
-IMAGE_EXT = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp"}
+IMAGE_EXT = {
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".png": "image/png",
+    ".webp": "image/webp",
+}
 VIDEO_EXT = {".mp4": "video/mp4", ".mov": "video/quicktime"}
 
 IMAGE_ROLES = {"first_frame": "首帧", "last_frame": "尾帧", "reference_image": "参考图"}
@@ -33,19 +39,17 @@ def kind_for(filename: str) -> tuple[str, str]:
         return "image", IMAGE_EXT[ext]
     if ext in VIDEO_EXT:
         return "video", VIDEO_EXT[ext]
-    raise AppError(
-        "VALIDATION_ERROR", "只支持 jpg / png / webp 图片和 mp4 / mov 视频", 422
-    )
+    raise AppError("VALIDATION_ERROR", "只支持 jpg / png / webp 图片和 mp4 / mov 视频", 422)
 
 
 def rel_ref(ref_id: str, ext: str) -> str:
-    day = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    day = datetime.now(UTC).strftime("%Y-%m-%d")
     return f"references/{day}/{ref_id}{ext}"
 
 
 def sign(ref_id: str) -> str:
     digest = hmac.new(
-        settings.app_secret.encode("utf-8"), f"ref:{ref_id}".encode("utf-8"), hashlib.sha256
+        settings.app_secret.encode("utf-8"), f"ref:{ref_id}".encode(), hashlib.sha256
     ).hexdigest()
     return digest[:32]
 
@@ -65,20 +69,17 @@ def _is_http(url: str) -> bool:
     return url.startswith("http://") or url.startswith("https://")
 
 
-async def normalize_refs(
-    session: AsyncSession, refs: list[dict[str, Any]]
-) -> list[dict[str, Any]]:
+async def normalize_refs(session: AsyncSession, refs: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """校验批次里的参考素材，返回要存进 jobs.refs_json 的规范列表。"""
     if not refs:
         return []
 
     ids = [r.get("ref_id") for r in refs if r.get("ref_id")]
-    files = {
-        f.id: f
-        for f in (
-            await session.scalars(select(RefFile).where(RefFile.id.in_(ids)))
-        ).all()
-    } if ids else {}
+    files = (
+        {f.id: f for f in (await session.scalars(select(RefFile).where(RefFile.id.in_(ids)))).all()}
+        if ids
+        else {}
+    )
 
     out: list[dict[str, Any]] = []
     for item in refs:
@@ -116,9 +117,7 @@ async def normalize_refs(
     roles = [r["role"] for r in images]
     if roles.count("first_frame") > 1 or roles.count("last_frame") > 1:
         raise AppError("VALIDATION_ERROR", "首帧、尾帧各只能有一张", 422)
-    if ("first_frame" in roles or "last_frame" in roles) and (
-        "reference_image" in roles or videos
-    ):
+    if ("first_frame" in roles or "last_frame" in roles) and ("reference_image" in roles or videos):
         raise AppError(
             "VALIDATION_ERROR",
             "首尾帧模式不能和参考图 / 参考视频混用，请二选一",

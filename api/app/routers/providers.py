@@ -25,9 +25,7 @@ router = APIRouter()
 models_router = APIRouter()
 
 
-async def _p50_map(
-    session: AsyncSession, provider_ids: list[int]
-) -> dict[int, tuple[int, float]]:
+async def _p50_map(session: AsyncSession, provider_ids: list[int]) -> dict[int, tuple[int, float]]:
     if not provider_ids:
         return {}
     rows = (
@@ -55,9 +53,7 @@ async def _p50_map(
     return result
 
 
-def _provider_out(
-    provider: Provider, stats: tuple[int, float] | None = None
-) -> dict:
+def _provider_out(provider: Provider, stats: tuple[int, float] | None = None) -> dict:
     key = decrypt(provider.api_key_enc)
     extra = dict(provider.extra_json or {})
     info = protocol_info(provider.protocol)
@@ -171,9 +167,7 @@ async def create_provider(
     )
     _apply_extra(provider, payload)
     session.add(provider)
-    session.add(
-        AuditLog(user_id=admin.id, action="create_provider", target=payload.name)
-    )
+    session.add(AuditLog(user_id=admin.id, action="create_provider", target=payload.name))
     await session.commit()
     await session.refresh(provider)
     return _provider_out(provider)
@@ -230,9 +224,7 @@ async def disable_provider(
 ) -> None:
     provider = await _get_provider(session, provider_id)
     provider.enabled = False
-    session.add(
-        AuditLog(user_id=admin.id, action="disable_provider", target=provider.name)
-    )
+    session.add(AuditLog(user_id=admin.id, action="disable_provider", target=provider.name))
     await session.commit()
 
 

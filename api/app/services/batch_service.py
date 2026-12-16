@@ -7,11 +7,11 @@ from dataclasses import dataclass
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ..adapters.registry import adapter_class, capabilities
+from ..core.config import settings
 from ..core.errors import AppError
 from ..core.security import new_id
 from ..models.orm import Batch, Job, Provider, ProviderModel, User
-from ..adapters.registry import adapter_class, capabilities
-from ..core.config import settings
 from ..schemas.batches import BatchCreate
 from .pricing import unit_cost
 from .references import has_uploaded_video, normalize_refs
@@ -32,6 +32,7 @@ def _check_mode(alias: str, mode: str, refs: list[dict]) -> None:
             raise _fail(f"模型 {alias} 是参考生视频模型，需要至少一个参考图或参考视频")
         if any(r["role"] in ("first_frame", "last_frame") for r in refs):
             raise _fail(f"模型 {alias} 是参考生视频模型，素材用途请选「参考图」")
+
 
 WAVE_SECONDS = 300
 ESTIMATE_OVERHEAD = 60
@@ -90,9 +91,7 @@ async def _p50_by_provider(
     return result
 
 
-async def create_batch(
-    session: AsyncSession, user: User, payload: BatchCreate
-) -> dict:
+async def create_batch(session: AsyncSession, user: User, payload: BatchCreate) -> dict:
     provider_ids = [t.provider_id for t in payload.targets]
     model_ids = [mid for t in payload.targets for mid in t.model_ids]
 
@@ -105,9 +104,7 @@ async def create_batch(
     models = {
         m.id: m
         for m in (
-            await session.scalars(
-                select(ProviderModel).where(ProviderModel.id.in_(model_ids))
-            )
+            await session.scalars(select(ProviderModel).where(ProviderModel.id.in_(model_ids)))
         ).all()
     }
 
@@ -161,23 +158,17 @@ async def create_batch(
 
             durations = model.durations_json or []
             if durations and payload.duration not in durations:
-                raise _fail(
-                    f"模型 {model.alias} 不支持时长 {payload.duration}s，可选 {durations}"
-                )
+                raise _fail(f"模型 {model.alias} 不支持时长 {payload.duration}s，可选 {durations}")
 
             resolutions = model.resolutions_json or []
             if payload.resolution:
                 if resolutions and payload.resolution not in resolutions:
-                    raise _fail(
-                        f"模型 {model.alias} 不支持分辨率 {payload.resolution}"
-                    )
+                    raise _fail(f"模型 {model.alias} 不支持分辨率 {payload.resolution}")
                 resolution = payload.resolution
             else:
                 resolution = resolutions[0] if resolutions else ""
 
-            cost = unit_cost(
-                model.price_per_run, model.price_unit, payload.duration, resolution
-            )
+            cost = unit_cost(model.price_per_run, model.price_unit, payload.duration, resolution)
             plans.append(Plan(provider, model, resolution, cost))
 
     batch_id = new_id("b")
@@ -224,9 +215,7 @@ async def create_batch(
 
     per_provider: dict[int, int] = {}
     for plan in plans:
-        per_provider[plan.provider.id] = (
-            per_provider.get(plan.provider.id, 0) + payload.count
-        )
+        per_provider[plan.provider.id] = per_provider.get(plan.provider.id, 0) + payload.count
     stats = await _p50_by_provider(session, list(per_provider.keys()))
     estimated_seconds = 0.0
     samples = 0

@@ -6,6 +6,7 @@
 不同中转只在 base_url、路径前缀和鉴权头上有差异，这些都放在平台配置里，
 新增一家方舟兼容的中转不需要写代码。
 """
+
 from __future__ import annotations
 
 from typing import Any
@@ -141,9 +142,7 @@ class ArkCompatibleAdapter(ProviderAdapter):
     async def submit(self, req: SubmitRequest) -> SubmitResult:
         body = self._build_body(req)
         self.last_request = self._redact(body)
-        resp = await self.http.post(
-            self._url(), json=body, headers=self.headers(), timeout=120
-        )
+        resp = await self.http.post(self._url(), json=body, headers=self.headers(), timeout=120)
         if resp.status_code >= 300:
             code, msg, retryable = extract_error(resp)
             raise ProviderError(
@@ -165,14 +164,10 @@ class ArkCompatibleAdapter(ProviderAdapter):
         return SubmitResult(task_id=str(task_id), raw=data)
 
     async def poll(self, task_id: str) -> PollResult:
-        resp = await self.http.get(
-            self._url("/" + task_id), headers=self.headers(), timeout=30
-        )
+        resp = await self.http.get(self._url("/" + task_id), headers=self.headers(), timeout=30)
         if resp.status_code >= 300:
             code, msg, retryable = extract_error(resp)
-            raise ProviderError(
-                code, msg, retryable=retryable, http_status=resp.status_code
-            )
+            raise ProviderError(code, msg, retryable=retryable, http_status=resp.status_code)
         data = resp.json()
         raw_state = str(data.get("status", "")).lower()
         state = STATE_MAP.get(raw_state, "unknown")
@@ -202,9 +197,7 @@ class ArkCompatibleAdapter(ProviderAdapter):
         404 表示鉴权通过、路径正确。
         """
         fake_id = "vtp-probe-0000000000000000"
-        resp = await self.http.get(
-            self._url("/" + fake_id), headers=self.headers(), timeout=15
-        )
+        resp = await self.http.get(self._url("/" + fake_id), headers=self.headers(), timeout=15)
         if resp.status_code == 404:
             return {"ok": True, "message": "鉴权通过，接口路径正确", "http_status": 404}
         code, msg, _ = extract_error(resp)

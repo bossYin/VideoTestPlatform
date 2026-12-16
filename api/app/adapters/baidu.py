@@ -6,6 +6,7 @@
 鉴权：Authorization: Bearer <token>
 百度这条通道目前不支持参考图 / 参考视频，只做文生视频。
 """
+
 from __future__ import annotations
 
 from .ark import ArkCompatibleAdapter

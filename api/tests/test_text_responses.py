@@ -215,3 +215,35 @@ async def test_probe_models_path_and_fallback():
     assert (await adapter.probe(model="deepseek/deepseek-flash"))["ok"] is True
     assert relay.requests[0].url.path == "/mr/v1/models"
     assert relay.bodies()[0]["max_output_tokens"] == 16
+
+
+async def test_base_url_ending_with_v1_is_not_doubled():
+    relay = FakeTextRelay(models=["m"], responses=[(200, responses_stream("ok"))])
+    config = ProviderConfig(
+        id=1, name="t", base_url=BASE_URL + "/v1/", api_key=API_KEY, protocol="openai_responses"
+    )
+    adapter = OpenAIResponsesAdapter(config, relay.client())
+    await adapter.probe()
+    await adapter.chat(ChatRequest(model="m", messages=[Message("user", "x")]))
+    assert [r.url.path for r in relay.requests] == ["/v1/models", "/v1/responses"]
+
+
+async def test_probe_html_200_is_not_success():
+    """地址填错时网关常返回网页控制台（200 + HTML），不能当作连通成功。"""
+    import httpx
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200, text="<!doctype html><html></html>", headers={"content-type": "text/html"}
+        )
+
+    config = ProviderConfig(
+        id=1, name="t", base_url=BASE_URL, api_key=API_KEY, protocol="openai_responses"
+    )
+    adapter = OpenAIResponsesAdapter(
+        config, httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    )
+    result = await adapter.probe()
+    assert result["ok"] is False
+    assert result["code"] == "UNEXPECTED_RESPONSE"
+    assert "text/html" in result["message"]

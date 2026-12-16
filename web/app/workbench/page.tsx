@@ -212,27 +212,9 @@ export default function WorkbenchPage() {
   }, [resolutionOptions, resolution]);
 
   const jobCount = chosen.length * count;
-  const estimate = useMemo(() => {
-    let seconds = 0;
-    let samples = 0;
-    let history = true;
-    const activeProviders = providers.filter((item) => selectedProviders.includes(item.id));
-    for (const provider of activeProviders) {
-      const modelCount = chosen.filter((model) => model.provider_id === provider.id).length;
-      if (modelCount === 0) continue;
-      const hasHistory = (provider.sample_count || 0) >= 3 && !!provider.p50_ms;
-      if (!hasHistory) history = false;
-      samples += provider.sample_count || 0;
-      const base = hasHistory && provider.p50_ms ? provider.p50_ms / 1000 : 300;
-      const waves = Math.ceil((modelCount * count) / Math.max(provider.concurrency, 1));
-      seconds = Math.max(seconds, waves * base);
-    }
-    return {
-      seconds: seconds > 0 ? Math.round(seconds + 60) : 0,
-      history,
-      samples,
-    };
-  }, [providers, selectedProviders, chosen, count]);
+  // 预估耗时：每个视频按 3 分钟累加
+  const SECONDS_PER_VIDEO = 180;
+  const estimate = useMemo(() => ({ seconds: jobCount * SECONDS_PER_VIDEO }), [jobCount]);
 
   function toggleProvider(id: number) {
     const provider = providers.find((item) => item.id === id);
@@ -695,9 +677,7 @@ export default function WorkbenchPage() {
             <p className="summary-note" style={{ marginTop: 12 }}>
               {jobCount === 0
                 ? "先选择至少一个模型。"
-                : estimate.history
-                ? "耗时基于 " + estimate.samples + " 条历史 P50 估算。"
-                : "历史样本不足，按 5 分钟/波估算。"}
+                : "耗时按每个视频 3 分钟估算。"}
               提交后自动跳转任务墙，进度实时更新。
             </p>
           </div>

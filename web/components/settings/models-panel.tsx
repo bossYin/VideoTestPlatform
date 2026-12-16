@@ -8,8 +8,11 @@ import {
   InputMode,
   ModelInfo,
   BILLING_LABELS,
+  MODALITY_LABELS,
   PriceUnit,
   Provider,
+  REFERENCE_TIER_LABELS,
+  ReferenceTier,
 } from "../../lib/api";
 
 const RATIOS = ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9", "adaptive"];
@@ -27,6 +30,14 @@ type FormState = {
   ratios: string[];
   durations: number[];
   resolutions: string[];
+  // 文本模型
+  context_window: string;
+  supports_tools: boolean;
+  supports_reasoning: boolean;
+  price_input: number;
+  price_output: number;
+  is_reference: boolean;
+  reference_tier: ReferenceTier;
 };
 
 const EMPTY: FormState = {
@@ -40,7 +51,19 @@ const EMPTY: FormState = {
   ratios: ["16:9", "9:16", "1:1"],
   durations: [5, 10],
   resolutions: ["720p"],
+  context_window: "",
+  supports_tools: true,
+  supports_reasoning: false,
+  price_input: 0,
+  price_output: 0,
+  is_reference: false,
+  reference_tier: "A",
 };
+
+function formatContext(tokens: number | null): string {
+  if (!tokens) return "—";
+  return tokens >= 1000 ? Math.round(tokens / 1000) + "K" : String(tokens);
+}
 
 function toggleIn<T>(list: T[], value: T): T[] {
   return list.includes(value) ? list.filter((item) => item !== value) : [...list, value];
@@ -71,6 +94,9 @@ export default function ModelsPanel({ version }: { version: number }) {
       })
       .catch((err) => setError(err instanceof ApiError ? err.message : "加载失败"));
   }, [version]);
+
+  const provider = providers.find((p) => p.id === providerId);
+  const isText = provider?.modality === "text";
 
   async function loadModels(id: number) {
     const rows = await api<ModelInfo[]>("/api/providers/" + id + "/models");
@@ -103,17 +129,45 @@ export default function ModelsPanel({ version }: { version: number }) {
       ratios: model.ratios || [],
       durations: model.durations || [],
       resolutions: model.resolutions || [],
+      context_window: model.context_window ? String(model.context_window) : "",
+      supports_tools: model.supports_tools,
+      supports_reasoning: model.supports_reasoning,
+      price_input: model.price_input,
+      price_output: model.price_output,
+      is_reference: model.is_reference,
+      reference_tier: model.reference_tier || "A",
     });
+  }
+
+  function textBody(f: FormState) {
+    const context = f.context_window.trim() ? Number(f.context_window) : null;
+    return {
+      alias: f.alias.trim(),
+      upstream_model: f.upstream_model.trim(),
+      canonical_model: f.canonical_model.trim(),
+      price_unit: "token" as PriceUnit,
+      context_window: context,
+      supports_tools: f.supports_tools,
+      supports_reasoning: f.supports_reasoning,
+      price_input: f.price_input,
+      price_output: f.price_output,
+      is_reference: f.is_reference,
+      reference_tier: f.is_reference ? f.reference_tier : null,
+    };
   }
 
   async function save() {
     if (!form || providerId === null) return;
     if (!form.alias.trim()) return setError("请填写显示名称");
     if (!form.upstream_model.trim()) return setError("请填写上游模型名");
-    if (!form.ratios.length || !form.durations.length || !form.resolutions.length) {
+    if (isText && form.context_window.trim()) {
+      const n = Number(form.context_window);
+      if (!Number.isInteger(n) || n < 1024) return setError("上下文长度填整数 token 数，至少 1024；不知道就留空");
+    }
+    if (!isText && (!form.ratios.length || !form.durations.length || !form.resolutions.length)) {
       return setError("比例、时长、分辨率至少各选一个");
     }
-    const body = {
+    const body = isText ? textBody(form) : {
       alias: form.alias.trim(),
       upstream_model: form.upstream_model.trim(),
       canonical_model: form.canonical_model.trim(),
@@ -173,11 +227,17 @@ export default function ModelsPanel({ version }: { version: number }) {
             value={providerId ?? ""}
             onChange={(e) => setProviderId(Number(e.target.value))}
           >
-            {providers.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-                {p.enabled ? "" : "（已停用）"}
-              </option>
+            {(["video", "text"] as const).map((modality) => (
+              <optgroup key={modality} label={MODALITY_LABELS[modality]}>
+                {providers
+                  .filter((p) => p.modality === modality)
+                  .map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                      {p.enabled ? "" : "（已停用）"}
+                    </option>
+                  ))}
+              </optgroup>
             ))}
           </select>
         </div>
@@ -189,7 +249,12 @@ export default function ModelsPanel({ version }: { version: number }) {
           <div className="form-grid">
             <div className="field">
               <label>显示名称</label>
-              <input type="text" value={form.alias} onChange={(e) => update("alias", e.target.value)} placeholder="例如：Seedance 2.0 Fast" />
+              <input
+                type="text"
+                value={form.alias}
+                onChange={(e) => update("alias", e.target.value)}
+                placeholder={isText ? "例如：DeepSeek V3" : "例如：Seedance 2.0 Fast"}
+              />
             </div>
             <div className="field">
               <label>上游模型名</label>
@@ -197,7 +262,11 @@ export default function ModelsPanel({ version }: { version: number }) {
                 type="text"
                 value={form.upstream_model}
                 onChange={(e) => update("upstream_model", e.target.value)}
-                placeholder="中转文档里的 model 参数，例如 doubao-seedance-2-0-fast-260128"
+                placeholder={
+                  isText
+                    ? "中转文档里的 model 参数，例如 deepseek-chat"
+                    : "中转文档里的 model 参数，例如 doubao-seedance-2-0-fast-260128"
+                }
               />
             </div>
             <div className="field full">
@@ -207,7 +276,9 @@ export default function ModelsPanel({ version }: { version: number }) {
                 list="canonical-models"
                 value={form.canonical_model}
                 onChange={(e) => update("canonical_model", e.target.value)}
-                placeholder="例如 seedance-2.0-fast；留空则等于上游模型名"
+                placeholder={
+                  isText ? "例如 deepseek-v3；留空则等于上游模型名" : "例如 seedance-2.0-fast；留空则等于上游模型名"
+                }
               />
               <datalist id="canonical-models">
                 {canonicals.map((name) => (
@@ -216,8 +287,87 @@ export default function ModelsPanel({ version }: { version: number }) {
               </datalist>
               <div className="hint">
                 不同中转对同一个模型叫法可能不同。这里填同一个名字，榜单和对比就会把它们当成同一个模型来比。
+                {isText ? "文本测评也靠它把中转和参照对应起来。" : null}
               </div>
             </div>
+            {isText ? (
+              <>
+                <div className="field">
+                  <label>输入单价（元 / 百万 token）</label>
+                  <input
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    value={form.price_input}
+                    onChange={(e) => update("price_input", Number(e.target.value) || 0)}
+                  />
+                </div>
+                <div className="field">
+                  <label>输出单价（元 / 百万 token）</label>
+                  <input
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    value={form.price_output}
+                    onChange={(e) => update("price_output", Number(e.target.value) || 0)}
+                  />
+                </div>
+                <div className="field">
+                  <label>上下文长度（token，可选）</label>
+                  <input
+                    type="number"
+                    min={1024}
+                    value={form.context_window}
+                    onChange={(e) => update("context_window", e.target.value)}
+                    placeholder="例如 128000"
+                  />
+                  <div className="hint">填官方标称值。长上下文测试会按它出题，检查中转有没有偷偷截断。</div>
+                </div>
+                <div className="field">
+                  <label>能力</label>
+                  <label className="checkbox" style={{ fontWeight: 500 }}>
+                    <input
+                      type="checkbox"
+                      checked={form.supports_tools}
+                      onChange={(e) => update("supports_tools", e.target.checked)}
+                    />
+                    支持工具调用
+                  </label>
+                  <label className="checkbox" style={{ fontWeight: 500 }}>
+                    <input
+                      type="checkbox"
+                      checked={form.supports_reasoning}
+                      onChange={(e) => update("supports_reasoning", e.target.checked)}
+                    />
+                    支持思考（推理）
+                  </label>
+                </div>
+                <div className="field full">
+                  <label className="checkbox" style={{ fontWeight: 500 }}>
+                    <input
+                      type="checkbox"
+                      checked={form.is_reference}
+                      onChange={(e) => update("is_reference", e.target.checked)}
+                    />
+                    作为参照（这个通道的结果被当作「正品」标准）
+                  </label>
+                  {form.is_reference ? (
+                    <select
+                      value={form.reference_tier}
+                      onChange={(e) => update("reference_tier", e.target.value as ReferenceTier)}
+                      style={{ maxWidth: 260, marginTop: 8 }}
+                    >
+                      <option value="A">{REFERENCE_TIER_LABELS.A}</option>
+                      <option value="B">{REFERENCE_TIER_LABELS.B}</option>
+                    </select>
+                  ) : null}
+                  <div className="hint">
+                    只把官方接口或可信云厂商的通道设为参照。没有参照的模型会退回用历史快照和多个中转交叉对比，结论会保守一些。
+                  </div>
+                </div>
+              </>
+            ) : (
+              <>
             <div className="field">
               <label>计费方式</label>
               <select
@@ -284,6 +434,8 @@ export default function ModelsPanel({ version }: { version: number }) {
                 ))}
               </div>
             </div>
+              </>
+            )}
           </div>
           <div className="row-actions">
             <button className="btn btn-primary" disabled={busy} onClick={save}>
@@ -310,8 +462,8 @@ export default function ModelsPanel({ version }: { version: number }) {
               <th>显示名称</th>
               <th>上游模型名</th>
               <th>标准模型名</th>
-              <th>计费方式</th>
-              <th>能力</th>
+              <th>{isText ? "单价（元/百万 token）" : "计费方式"}</th>
+              <th>{isText ? "能力 / 参照" : "能力"}</th>
               <th>状态</th>
               <th>操作</th>
             </tr>
@@ -329,14 +481,34 @@ export default function ModelsPanel({ version }: { version: number }) {
                   ) : null}
                 </td>
                 <td>{m.canonical_model}</td>
-                <td style={{ whiteSpace: "nowrap" }}>
-                  {BILLING_LABELS[m.price_unit] || m.price_unit}
-                </td>
-                <td className="muted">
-                  {(m.ratios || []).join(" ")}
-                  <br />
-                  {(m.durations || []).join("/")}s · {(m.resolutions || []).join(" ")}
-                </td>
+                {m.modality === "text" ? (
+                  <>
+                    <td style={{ whiteSpace: "nowrap" }}>
+                      入 {m.price_input} / 出 {m.price_output}
+                    </td>
+                    <td className="muted">
+                      上下文 {formatContext(m.context_window)}
+                      {m.supports_tools ? " · 工具" : ""}
+                      {m.supports_reasoning ? " · 思考" : ""}
+                      {m.is_reference && m.reference_tier ? (
+                        <div>
+                          <span className="badge badge-ok">参照 {REFERENCE_TIER_LABELS[m.reference_tier]}</span>
+                        </div>
+                      ) : null}
+                    </td>
+                  </>
+                ) : (
+                  <>
+                    <td style={{ whiteSpace: "nowrap" }}>
+                      {BILLING_LABELS[m.price_unit] || m.price_unit}
+                    </td>
+                    <td className="muted">
+                      {(m.ratios || []).join(" ")}
+                      <br />
+                      {(m.durations || []).join("/")}s · {(m.resolutions || []).join(" ")}
+                    </td>
+                  </>
+                )}
                 <td>
                   <span className={"badge " + (m.enabled ? "badge-ok" : "badge-pending")}>
                     {m.enabled ? "启用" : "停用"}

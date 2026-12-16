@@ -9,7 +9,7 @@ from .base import ProviderAdapter, ProviderConfig
 from .openai_video import DEFAULT_TASK_PATH as OPENAI_VIDEO_PATH
 from .openai_video import OpenAIVideoAdapter
 
-TEXT_PROTOCOL_KEYS = ("openai_chat", "anthropic_messages")
+TEXT_PROTOCOL_KEYS = ("openai_chat", "openai_responses", "anthropic_messages")
 
 ADAPTERS: dict[str, type[ProviderAdapter]] = {
     "ark": ArkCompatibleAdapter,
@@ -63,6 +63,20 @@ PROTOCOLS: list[dict[str, Any]] = [
         "description": "DeepSeek、GLM、GPT 及绝大多数中转都提供这个格式。地址填到域名或 /v1 之前。",
         "default_base_url": "https://api.deepseek.com",
         "default_task_path": "/v1/chat/completions",
+        "task_path_editable": True,
+        "default_auth_header": "Authorization",
+        "default_auth_prefix": "Bearer",
+        "supports_image_ref": False,
+        "supports_video_ref": False,
+        "notice": "",
+    },
+    {
+        "key": "openai_responses",
+        "modality": "text",
+        "label": "OpenAI Responses 格式（/v1/responses）",
+        "description": "OpenAI 新版接口格式，公司自有中转 MR 等网关使用。地址填到域名或 /v1 之前。",
+        "default_base_url": "https://api.openai.com",
+        "default_task_path": "/v1/responses",
         "task_path_editable": True,
         "default_auth_header": "Authorization",
         "default_auth_prefix": "Bearer",

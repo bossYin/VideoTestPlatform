@@ -37,7 +37,7 @@ PROTOCOLS: list[dict[str, Any]] = [
         "task_path_editable": False,
         "supports_image_ref": False,
         "supports_video_ref": False,
-        "notice": "百度智能云暂不支持参考图 / 参考视频，只能文生视频。",
+        "notice": "",
     },
     {
         "key": "openai_video",

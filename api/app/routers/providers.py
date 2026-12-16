@@ -1,12 +1,20 @@
 from __future__ import annotations
 
+from typing import Literal
+
 import httpx
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..adapters.base import ProviderError
-from ..adapters.registry import PROTOCOLS, build_adapter, capabilities, protocol_info
+from ..adapters.registry import (
+    PROTOCOLS,
+    build_adapter,
+    capabilities,
+    modality_of,
+    protocol_info,
+)
 from ..core.crypto import decrypt, encrypt, mask
 from ..core.db import get_session
 from ..core.errors import AppError
@@ -20,6 +28,7 @@ from ..schemas.providers import (
     ProviderUpdate,
 )
 from ..services.provider_config import to_config
+from ..textbench.adapters import build_text_adapter
 
 router = APIRouter()
 models_router = APIRouter()
@@ -63,10 +72,14 @@ def _provider_out(provider: Provider, stats: tuple[int, float] | None = None) ->
         "name": provider.name,
         "protocol": provider.protocol,
         "protocol_label": info["label"],
+        "modality": modality_of(provider.protocol),
         "base_url": provider.base_url,
         "task_path": extra.get("task_path") or info["default_task_path"],
-        "auth_header": extra.get("auth_header") or "Authorization",
-        "auth_prefix": extra.get("auth_prefix", "Bearer"),
+        "auth_header": extra.get("auth_header") or info["default_auth_header"],
+        "auth_prefix": extra.get("auth_prefix", info["default_auth_prefix"]),
+        "stream": extra.get("stream") is not False,
+        "reasoning_on": extra.get("reasoning_on"),
+        "reasoning_off": extra.get("reasoning_off"),
         "supports_image_ref": caps["supports_image_ref"],
         "supports_video_ref": caps["supports_video_ref"],
         "notice": caps["notice"],
@@ -137,10 +150,13 @@ async def list_protocols(_user: User = Depends(get_current_user)) -> list[dict]:
 
 @router.get("")
 async def list_providers(
+    modality: Literal["video", "text"] | None = Query(default=None),
     _user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ) -> list[dict]:
     rows = (await session.scalars(select(Provider).order_by(Provider.id))).all()
+    if modality:
+        rows = [p for p in rows if modality_of(p.protocol) == modality]
     stats = await _p50_map(session, [p.id for p in rows])
     return [_provider_out(p, stats.get(p.id)) for p in rows]
 
@@ -188,6 +204,10 @@ async def update_provider(
             raise AppError("VALIDATION_ERROR", "平台名称已存在", 422)
         provider.name = payload.name
     if payload.protocol:
+        if modality_of(payload.protocol) != modality_of(provider.protocol):
+            raise AppError(
+                "VALIDATION_ERROR", "视频平台和文本平台不能互相切换，请新建一个平台", 422
+            )
         provider.protocol = payload.protocol
     if payload.base_url:
         provider.base_url = payload.base_url.rstrip("/")
@@ -242,7 +262,12 @@ async def probe_provider(
     config = to_config(provider)
     try:
         async with httpx.AsyncClient(timeout=20) as http:
-            result = await build_adapter(config, http).probe()
+            if modality_of(provider.protocol) == "text":
+                # 列表接口不可用时，用第一个启用的模型发一条极小的对话
+                model = next((m.upstream_model for m in provider.models if m.enabled), None)
+                result = await build_text_adapter(config, http).probe(model=model)
+            else:
+                result = await build_adapter(config, http).probe()
     except ProviderError as exc:
         raise AppError(exc.code, exc.message, 502) from exc
     except httpx.HTTPError as exc:

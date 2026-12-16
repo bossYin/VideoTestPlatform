@@ -222,6 +222,7 @@ export type JobDetail = {
 };
 
 export type BatchDetail = {
+  prompt: string;
   batch: {
     id: string;
     name: string;

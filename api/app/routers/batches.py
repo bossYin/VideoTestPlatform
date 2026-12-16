@@ -255,6 +255,7 @@ async def get_batch(
 
     creator = await session.get(User, batch.created_by)
     return {
+        "prompt": rows[0][0].prompt if rows else "",
         "refs": list(batch_refs.values()),
         "batch": _batch_out(batch, creator.username if creator else None),
         "summary": summary,

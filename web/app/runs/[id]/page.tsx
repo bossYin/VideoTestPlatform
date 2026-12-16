@@ -198,6 +198,7 @@ export default function RunPage() {
     Number(summary.timeout || 0) +
     Number(summary.cancelled || 0);
   const percent = total ? Math.round((done / total) * 100) : 0;
+  const prompt = detail?.prompt?.trim() || "";
 
   if (error) {
     return (
@@ -278,6 +279,18 @@ export default function RunPage() {
           <div style={{ width: percent + "%" }} />
         </div>
       </div>
+
+      {prompt ? (
+        <>
+          <div style={{ height: 16 }} />
+          <div className="card">
+            <div className="section-title">本批提示词</div>
+            <div className="batch-prompt" title={prompt}>
+              {prompt}
+            </div>
+          </div>
+        </>
+      ) : null}
 
       {detail.refs && detail.refs.length > 0 ? (
         <>

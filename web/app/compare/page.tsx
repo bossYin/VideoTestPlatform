@@ -145,6 +145,18 @@ function CompareInner() {
         </div>
       </div>
 
+      {detail.prompt?.trim() ? (
+        <>
+          <div className="card">
+            <div className="section-title">本批提示词</div>
+            <div className="batch-prompt" title={detail.prompt.trim()}>
+              {detail.prompt.trim()}
+            </div>
+          </div>
+          <div style={{ height: 16 }} />
+        </>
+      ) : null}
+
       <div className="card">
         <div className="section-title">选择视频</div>
         <div className="chip-row">

@@ -12,3 +12,4 @@ numpy>=2.0
 opencv-python-headless>=4.10
 Pillow>=10.4
 cryptography>=43
+PyYAML>=6.0

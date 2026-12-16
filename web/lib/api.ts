@@ -6,11 +6,22 @@ export type User = {
   must_change_password: boolean;
 };
 
+export type Modality = "video" | "text";
+
+export const MODALITY_LABELS: Record<Modality, string> = {
+  video: "视频生成",
+  text: "文本模型",
+};
+
 export type Provider = {
   id: number;
   name: string;
   protocol: string;
   protocol_label: string;
+  modality: Modality;
+  stream: boolean;
+  reasoning_on: Record<string, unknown> | null;
+  reasoning_off: Record<string, unknown> | null;
   base_url: string;
   task_path: string;
   auth_header: string;
@@ -42,6 +53,21 @@ export type ModelInfo = {
   param_style: string;
   input_mode: InputMode;
   enabled: boolean;
+  modality: Modality;
+  is_reference: boolean;
+  reference_tier: ReferenceTier | null;
+  context_window: number | null;
+  supports_tools: boolean;
+  supports_reasoning: boolean;
+  price_input: number;
+  price_output: number;
+};
+
+export type ReferenceTier = "A" | "B";
+
+export const REFERENCE_TIER_LABELS: Record<ReferenceTier, string> = {
+  A: "A 官方直连",
+  B: "B 可信云厂商",
 };
 
 export type InputMode = "any" | "text" | "image" | "reference";
@@ -69,6 +95,9 @@ export function modeIssue(mode: InputMode, roles: string[]): string {
 
 export type ProtocolInfo = {
   key: string;
+  modality: Modality;
+  default_auth_header: string;
+  default_auth_prefix: string;
   label: string;
   description: string;
   default_base_url: string;

@@ -109,7 +109,26 @@ def _model_out(model: ProviderModel) -> dict:
         "param_style": model.param_style,
         "input_mode": model.input_mode or "any",
         "enabled": model.enabled,
+        "modality": model.modality or "video",
+        "is_reference": bool(model.is_reference),
+        "reference_tier": model.reference_tier,
+        "context_window": model.context_window,
+        "supports_tools": bool(model.supports_tools),
+        "supports_reasoning": bool(model.supports_reasoning),
+        "price_input": model.price_input or 0.0,
+        "price_output": model.price_output or 0.0,
     }
+
+
+def _check_reference(model: ProviderModel) -> None:
+    """参照只用于文本模型；标为参照时必须给出等级，取消参照时清空等级。"""
+    if not model.is_reference:
+        model.reference_tier = None
+        return
+    if model.modality != "text":
+        raise AppError("VALIDATION_ERROR", "只有文本模型可以设为参照", 422)
+    if model.reference_tier not in ("A", "B"):
+        raise AppError("VALIDATION_ERROR", "设为参照时请选择等级：A 官方直连或 B 可信云厂商", 422)
 
 
 async def _get_provider(session: AsyncSession, provider_id: int) -> Provider:
@@ -324,7 +343,16 @@ async def create_model(
         param_style=payload.param_style,
         input_mode=payload.input_mode,
         enabled=payload.enabled,
+        modality=modality_of(provider.protocol),
+        is_reference=payload.is_reference,
+        reference_tier=payload.reference_tier,
+        context_window=payload.context_window,
+        supports_tools=payload.supports_tools,
+        supports_reasoning=payload.supports_reasoning,
+        price_input=payload.price_input,
+        price_output=payload.price_output,
     )
+    _check_reference(model)
     session.add(model)
     session.add(
         AuditLog(
@@ -357,6 +385,11 @@ async def update_model(
         "param_style",
         "input_mode",
         "enabled",
+        "is_reference",
+        "supports_tools",
+        "supports_reasoning",
+        "price_input",
+        "price_output",
     ):
         value = getattr(payload, field)
         if value is not None:
@@ -369,6 +402,12 @@ async def update_model(
         model.durations_json = payload.durations
     if payload.resolutions is not None:
         model.resolutions_json = payload.resolutions
+    # 这两项允许显式清空
+    if "reference_tier" in payload.model_fields_set:
+        model.reference_tier = payload.reference_tier
+    if "context_window" in payload.model_fields_set:
+        model.context_window = payload.context_window
+    _check_reference(model)
 
     session.add(
         AuditLog(

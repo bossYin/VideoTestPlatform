@@ -117,3 +117,68 @@ async def test_probe_text_provider_bad_key(admin_client, monkeypatch):
     resp = await admin_client.post(f"/api/providers/{provider['id']}/probe")
     assert resp.status_code == 502
     assert resp.json()["error"]["code"] == "PROVIDER_AUTH"
+
+
+# ---------------- 文本模型 ----------------
+
+
+async def create_text_model(client: httpx.AsyncClient, provider_id: int, **overrides):
+    payload = {"alias": "ds", "upstream_model": "deepseek-chat", "canonical_model": "deepseek-v3"}
+    payload.update(overrides)
+    return await client.post(f"/api/providers/{provider_id}/models", json=payload)
+
+
+async def test_text_model_fields_round_trip(admin_client):
+    provider = await create_text_provider(admin_client)
+    resp = await create_text_model(
+        admin_client,
+        provider["id"],
+        is_reference=True,
+        reference_tier="A",
+        context_window=128000,
+        supports_reasoning=True,
+        price_input=2,
+        price_output=8,
+    )
+    assert resp.status_code == 201, resp.text
+    model = resp.json()
+    assert model["modality"] == "text"
+    assert model["is_reference"] is True
+    assert model["reference_tier"] == "A"
+    assert model["context_window"] == 128000
+    assert model["supports_tools"] is True
+    assert model["supports_reasoning"] is True
+    assert (model["price_input"], model["price_output"]) == (2, 8)
+
+    # 取消参照时等级一并清空
+    resp = await admin_client.patch(f"/api/models/{model['id']}", json={"is_reference": False})
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["reference_tier"] is None
+
+    resp = await admin_client.patch(f"/api/models/{model['id']}", json={"context_window": None})
+    assert resp.json()["context_window"] is None
+
+
+async def test_video_model_defaults_to_video_modality(admin_client):
+    from .test_api import create_model
+
+    provider = await create_provider(admin_client)
+    model = await create_model(admin_client, provider["id"])
+    assert model["modality"] == "video"
+    assert model["is_reference"] is False
+
+
+async def test_reference_requires_tier(admin_client):
+    provider = await create_text_provider(admin_client)
+    resp = await create_text_model(admin_client, provider["id"], is_reference=True)
+    assert resp.status_code == 422
+    assert "等级" in resp.json()["error"]["message"]
+
+
+async def test_video_model_cannot_be_reference(admin_client):
+    provider = await create_provider(admin_client)
+    resp = await admin_client.post(
+        f"/api/providers/{provider['id']}/models",
+        json={"alias": "v", "upstream_model": "v", "is_reference": True, "reference_tier": "A"},
+    )
+    assert resp.status_code == 422

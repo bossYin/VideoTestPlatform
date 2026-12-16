@@ -1,0 +1,37 @@
+# 指纹探针（docs/11 · 11.5 第 1 类）
+#
+# kind:
+#   tokenizer  固定输入、极短输出，只看上游报告的 prompt_tokens。同一个模型的分词结果是确定的，
+#              和参照逐段比较：完全一致才算通过；每段都差同一个数，说明被注入了系统提示词
+#              （或两边协议的固定开销不同）；差值不固定，说明分词器不同，换了别家模型。
+#   reasoning  需要推理的小题，检查思考模型是否返回思考内容。只对标记了「支持思考」的模型发。
+#   cache      开放题以 temperature=1 采样多次，结果完全相同说明疑似返回缓存。
+items:
+  - id: tok-zh
+    kind: tokenizer
+    prompt: 春江潮水连海平，海上明月共潮生。滟滟随波千万里，何处春江无月明。请只回复“好”。
+  - id: tok-en
+    kind: tokenizer
+    prompt: "The quick brown fox jumps over the lazy dog, then naps beneath a sycamore tree. Reply with OK only."
+  - id: tok-code
+    kind: tokenizer
+    prompt: "def fib(n: int) -> int:\n    return n if n < 2 else fib(n - 1) + fib(n - 2)\n# Reply with OK only."
+  - id: tok-emoji
+    kind: tokenizer
+    prompt: "🦫🛴🌈🍜🎉👩‍💻🇨🇳 这些表情一共几个？只回复数字。"
+  - id: tok-number
+    kind: tokenizer
+    prompt: "3.14159265358979323846264338327950288419716939937510 和 271828182845904523536 哪个大？只回复 A 或 B。"
+  - id: tok-mixed
+    kind: tokenizer
+    prompt: "混合 Mixed テキスト 텍스트 текст نص — URL: https://example.com/a?b=1&c=2 — 只回复“好”。"
+  - id: reasoning-arith
+    kind: reasoning
+    prompt: 一个数加上它的 3 倍再减去 6 等于 42，这个数是多少？请给出最终数字。
+    max_tokens: 2048
+  - id: cache-story
+    kind: cache
+    prompt: 用三句话写一个关于灯塔看守人的小故事，每次都写一个不一样的。
+    temperature: 1.0
+    max_tokens: 256
+    samples: 3

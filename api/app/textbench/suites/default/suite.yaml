@@ -1,0 +1,12 @@
+# 默认公开题库（随代码入库）。公司内部、与业务相关的题放在 DATA_DIR/suites/ 下的私有题库里。
+name: 默认题库
+description: 公开示例题目，覆盖指纹探针；代码、工具调用、长上下文、SVG 在后续步骤补充。
+tiers:
+  quick:
+    label: 快速
+    categories:
+      fingerprint: {count: all, samples: 1}
+  full:
+    label: 完整
+    categories:
+      fingerprint: {count: all, samples: 1}

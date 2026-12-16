@@ -250,7 +250,7 @@ class FakeTextRelay:
 def responses_payload(
     text: str,
     *,
-    model: str = "deepseek/deepseek-flash",
+    model: str = "vendor/chat-model",
     reasoning: str = "",
     tool_calls: list[dict[str, Any]] | None = None,
     usage: dict[str, Any] | None = None,

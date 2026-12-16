@@ -8,7 +8,9 @@ from pydantic import BaseModel, Field
 InputMode = Literal["any", "text", "image", "reference"]
 # 参照等级：A 官方直连 / B 可信云厂商（C、D 由系统自动产生，不在模型上配置）
 ReferenceTier = Literal["A", "B"]
-Protocol = Literal["ark", "baidu_vod", "openai_video", "openai_chat", "anthropic_messages"]
+Protocol = Literal[
+    "ark", "baidu_vod", "openai_video", "openai_chat", "openai_responses", "anthropic_messages"
+]
 
 
 class ProviderCreate(BaseModel):

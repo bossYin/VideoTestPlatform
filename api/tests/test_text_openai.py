@@ -214,7 +214,7 @@ async def test_probe_falls_back_to_tiny_chat_when_no_models_endpoint():
     relay = FakeTextRelay(models=None, responses=[(200, openai_stream("hi"))])
     result = await make(relay).probe(model="deepseek-chat")
     assert result["ok"] is True
-    assert relay.bodies()[0]["max_tokens"] == 8
+    assert relay.bodies()[0]["max_tokens"] == 16
 
 
 async def test_probe_bad_key_raises_auth():

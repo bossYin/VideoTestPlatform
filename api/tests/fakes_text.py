@@ -236,3 +236,138 @@ class FakeTextRelay:
 
     def client(self) -> httpx.AsyncClient:
         return httpx.AsyncClient(transport=httpx.MockTransport(self.handler))
+
+
+def responses_payload(
+    text: str,
+    *,
+    model: str = "deepseek/deepseek-flash",
+    reasoning: str = "",
+    tool_calls: list[dict[str, Any]] | None = None,
+    usage: dict[str, Any] | None = None,
+    status: str = "completed",
+    incomplete_reason: str | None = None,
+) -> dict[str, Any]:
+    """非流式 Responses 响应体，也用作流式最终事件里的 response。"""
+    output: list[dict[str, Any]] = []
+    if reasoning:
+        output.append(
+            {
+                "type": "reasoning",
+                "id": "rs_1",
+                "summary": [{"type": "summary_text", "text": reasoning}],
+            }
+        )
+    if text:
+        output.append(
+            {
+                "type": "message",
+                "id": "msg_1",
+                "role": "assistant",
+                "content": [{"type": "output_text", "text": text, "annotations": []}],
+            }
+        )
+    for index, call in enumerate(tool_calls or []):
+        output.append(
+            {
+                "type": "function_call",
+                "id": f"fc_{index}",
+                "call_id": f"call_{index}",
+                "name": call["name"],
+                "arguments": json.dumps(call["arguments"], ensure_ascii=False),
+            }
+        )
+    data: dict[str, Any] = {
+        "id": "resp_1",
+        "object": "response",
+        "model": model,
+        "status": status,
+        "output": output,
+        "usage": usage
+        or {
+            "input_tokens": 12,
+            "input_tokens_details": {"cached_tokens": 0},
+            "output_tokens": 6,
+            "output_tokens_details": {"reasoning_tokens": 0},
+        },
+    }
+    if incomplete_reason:
+        data["incomplete_details"] = {"reason": incomplete_reason}
+    return data
+
+
+def responses_stream(text: str, *, deltas: bool = True, **kwargs: Any) -> bytes:
+    """流式 Responses 事件。deltas=False 模拟只在最终事件里给全量输出的网关。"""
+    final = responses_payload(text, **kwargs)
+    events: list[tuple[str, Any]] = [
+        (
+            "response.created",
+            {
+                "type": "response.created",
+                "response": {**final, "status": "in_progress", "output": []},
+            },
+        )
+    ]
+    if deltas:
+        for index, item in enumerate(final["output"]):
+            if item["type"] == "reasoning":
+                events.append(
+                    (
+                        "response.reasoning_summary_text.delta",
+                        {
+                            "type": "response.reasoning_summary_text.delta",
+                            "output_index": index,
+                            "delta": item["summary"][0]["text"],
+                        },
+                    )
+                )
+            elif item["type"] == "message":
+                full = item["content"][0]["text"]
+                step = max(1, len(full) // 3)
+                for i in range(0, len(full), step):
+                    events.append(
+                        (
+                            "response.output_text.delta",
+                            {
+                                "type": "response.output_text.delta",
+                                "output_index": index,
+                                "delta": full[i : i + step],
+                            },
+                        )
+                    )
+            elif item["type"] == "function_call":
+                added = {**item, "arguments": ""}
+                half = len(item["arguments"]) // 2
+                events += [
+                    (
+                        "response.output_item.added",
+                        {
+                            "type": "response.output_item.added",
+                            "output_index": index,
+                            "item": added,
+                        },
+                    ),
+                    (
+                        "response.function_call_arguments.delta",
+                        {
+                            "type": "response.function_call_arguments.delta",
+                            "output_index": index,
+                            "delta": item["arguments"][:half],
+                        },
+                    ),
+                    (
+                        "response.function_call_arguments.delta",
+                        {
+                            "type": "response.function_call_arguments.delta",
+                            "output_index": index,
+                            "delta": item["arguments"][half:],
+                        },
+                    ),
+                    (
+                        "response.output_item.done",
+                        {"type": "response.output_item.done", "output_index": index, "item": item},
+                    ),
+                ]
+    done = "response.incomplete" if final["status"] == "incomplete" else "response.completed"
+    events.append((done, {"type": done, "response": final}))
+    return sse(events)

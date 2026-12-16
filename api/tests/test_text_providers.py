@@ -194,3 +194,15 @@ async def test_video_batch_rejects_text_provider(admin_client):
     )
     assert resp.status_code == 422
     assert "文本模型平台" in resp.json()["error"]["message"]
+
+
+async def test_responses_protocol_provider(admin_client, monkeypatch):
+    relay = FakeTextRelay(models=["deepseek/deepseek-flash", "deepseek-v4.1-flash-1214"])
+    use_relay(monkeypatch, relay)
+    provider = await create_text_provider(admin_client, protocol="openai_responses")
+    assert provider["modality"] == "text"
+    assert provider["task_path"] == "/v1/responses"
+    assert provider["auth_header"] == "Authorization"
+
+    resp = await admin_client.post(f"/api/providers/{provider['id']}/probe")
+    assert resp.json()["models"] == ["deepseek/deepseek-flash", "deepseek-v4.1-flash-1214"]

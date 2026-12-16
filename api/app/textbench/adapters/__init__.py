@@ -8,9 +8,11 @@ from ...adapters.base import ProviderConfig
 from .anthropic_messages import AnthropicMessagesAdapter
 from .base import ChatRequest, ChatResult, Message, TextAdapter, Tool, ToolCall, Usage
 from .openai_chat import OpenAIChatAdapter
+from .openai_responses import OpenAIResponsesAdapter
 
 TEXT_ADAPTERS: dict[str, type[TextAdapter]] = {
     OpenAIChatAdapter.protocol: OpenAIChatAdapter,
+    OpenAIResponsesAdapter.protocol: OpenAIResponsesAdapter,
     AnthropicMessagesAdapter.protocol: AnthropicMessagesAdapter,
 }
 

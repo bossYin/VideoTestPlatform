@@ -124,6 +124,17 @@ async def iter_sse(response: httpx.Response) -> AsyncIterator[tuple[str, str]]:
         yield event, "\n".join(data)
 
 
+def _model_items(resp: httpx.Response) -> list[Any] | None:
+    """解析 OpenAI 风格的模型列表 {"data": [...]}；不是这种结构时返回 None。"""
+    try:
+        data = resp.json()
+    except ValueError:
+        return None
+    if isinstance(data, dict) and isinstance(data.get("data"), list):
+        return data["data"]
+    return None
+
+
 class Stopwatch:
     """记录首个 token 到达时间与总耗时。"""
 
@@ -168,7 +179,12 @@ class TextAdapter(ABC):
         return "/" + path.strip().strip("/")
 
     def url(self, path: str | None = None) -> str:
-        return self.provider.base_url.rstrip("/") + (path or self.path())
+        base = self.provider.base_url.rstrip("/")
+        path = path or self.path()
+        # 很多中转文档给的地址带 /v1，和默认路径的 /v1 重复时只保留一个
+        if base.endswith("/v1") and (path == "/v1" or path.startswith("/v1/")):
+            path = path[len("/v1") :]
+        return base + path
 
     def auth_headers(self, default_header: str, default_prefix: str) -> dict[str, str]:
         header = str(self.extra.get("auth_header") or default_header)
@@ -183,11 +199,78 @@ class TextAdapter(ABC):
     # ---- 调用 ----
 
     @abstractmethod
-    async def chat(self, req: ChatRequest) -> ChatResult: ...
+    def build_body(self, req: ChatRequest) -> dict[str, Any]: ...
 
     @abstractmethod
+    def _read_json(self, data: dict[str, Any]) -> ChatResult: ...
+
+    @abstractmethod
+    async def _read_stream(self, response: httpx.Response, watch: Stopwatch) -> ChatResult: ...
+
+    async def chat(self, req: ChatRequest) -> ChatResult:
+        body = self.build_body(req)
+        watch = Stopwatch()
+        response = await self._post(body)
+        try:
+            if self.stream:
+                result = await self._read_stream(response, watch)
+            else:
+                await response.aread()
+                result = self._read_json(response.json())
+        finally:
+            await response.aclose()
+        result.latency_ms = watch.elapsed_ms
+        result.ttft_ms = watch.ttft_ms
+        return result
+
+    def models_path(self) -> str:
+        """模型列表接口：把对话路径最后一段换成 /models，例如 /v1/chat/completions → /v1/models。"""
+        path = self.path()
+        suffix = "/" + self.default_path.rsplit("/v1/", 1)[-1]
+        if path.endswith(suffix):
+            return path[: -len(suffix)] + "/models"
+        return "/v1/models"
+
     async def probe(self, model: str | None = None) -> dict[str, Any]:
-        """连通测试：优先查模型列表（不花钱）；给了 model 时可发一条极小的请求。"""
+        """连通测试：先查模型列表（不花钱）；列表接口不可用且给了模型时，发一条极小的对话。"""
+        resp = await self.http.get(self.url(self.models_path()), headers=self.headers(), timeout=15)
+        models_url = self.url(self.models_path())
+        items = _model_items(resp) if resp.status_code < 300 else None
+        if items is not None:
+            ids = [str(i.get("id")) for i in items if isinstance(i, dict) and i.get("id")]
+            return {
+                "ok": True,
+                "message": f"鉴权通过，上游列出 {len(ids)} 个模型",
+                "http_status": resp.status_code,
+                "models": ids[:200],
+            }
+        if resp.status_code < 300:
+            # 返回 200 但不是模型列表（常见是地址填错，打到了网关的网页控制台）
+            code = "UNEXPECTED_RESPONSE"
+            message = (
+                f"{models_url} 返回的不是模型列表（{resp.headers.get('content-type', '未知类型')}），"
+                "请检查接口地址和路径"
+            )
+        else:
+            code, message, _ = extract_error(resp)
+        if resp.status_code in (401, 403):
+            raise ProviderError(code, message, http_status=resp.status_code)
+        if model:
+            result = await self.chat(
+                ChatRequest(model=model, messages=[Message("user", "hi")], max_tokens=16)
+            )
+            return {
+                "ok": True,
+                "message": f"对话接口可用（{result.latency_ms} ms）",
+                "http_status": 200,
+                "models": [],
+            }
+        return {
+            "ok": False,
+            "message": message + "。在「模型」页添加一个模型后再测，会改用一条极小的对话来验证",
+            "code": code,
+            "http_status": resp.status_code,
+        }
 
     async def _post(self, body: dict[str, Any]) -> httpx.Response:
         """发出请求；流式时返回尚未读取正文的响应，调用方负责关闭。"""

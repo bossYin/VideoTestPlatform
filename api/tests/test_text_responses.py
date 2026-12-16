@@ -41,9 +41,7 @@ async def test_stream_text_reasoning_and_usage():
         responses=[(200, responses_stream("你好，世界", reasoning="想一想", usage=usage))]
     )
     result = await make(relay).chat(
-        ChatRequest(
-            model="vendor/chat-model", system="你是助手", messages=[Message("user", "hi")]
-        )
+        ChatRequest(model="vendor/chat-model", system="你是助手", messages=[Message("user", "hi")])
     )
     assert result.content == "你好，世界"
     assert result.reasoning == "想一想"

@@ -1,12 +1,14 @@
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
 # 模型输入方式：any 不限 / text 文生 / image 图生（首尾帧）/ reference 参考生
 InputMode = Literal["any", "text", "image", "reference"]
-Protocol = Literal["ark", "baidu_vod", "openai_video"]
+# 参照等级：A 官方直连 / B 可信云厂商（C、D 由系统自动产生，不在模型上配置）
+ReferenceTier = Literal["A", "B"]
+Protocol = Literal["ark", "baidu_vod", "openai_video", "openai_chat", "anthropic_messages"]
 
 
 class ProviderCreate(BaseModel):
@@ -25,6 +27,10 @@ class ProviderCreate(BaseModel):
     supports_image_ref: bool | None = None
     supports_video_ref: bool | None = None
     notice: str | None = Field(default=None, max_length=200)
+    # 文本协议：是否流式（关闭后测不到首字延迟）；开关思考时合并进请求体的片段
+    stream: bool | None = None
+    reasoning_on: dict[str, Any] | None = None
+    reasoning_off: dict[str, Any] | None = None
 
 
 class ProviderUpdate(BaseModel):
@@ -41,6 +47,9 @@ class ProviderUpdate(BaseModel):
     supports_image_ref: bool | None = None
     supports_video_ref: bool | None = None
     notice: str | None = Field(default=None, max_length=200)
+    stream: bool | None = None
+    reasoning_on: dict[str, Any] | None = None
+    reasoning_off: dict[str, Any] | None = None
 
 
 EXTRA_FIELDS = (
@@ -50,6 +59,9 @@ EXTRA_FIELDS = (
     "supports_image_ref",
     "supports_video_ref",
     "notice",
+    "stream",
+    "reasoning_on",
+    "reasoning_off",
 )
 
 
@@ -65,6 +77,15 @@ class ModelCreate(BaseModel):
     param_style: Literal["body", "prompt_suffix"] = "body"
     input_mode: InputMode = "any"
     enabled: bool = True
+    # 以下为文本模型字段（docs/11 · 11.7），视频模型忽略
+    is_reference: bool = False
+    reference_tier: ReferenceTier | None = None
+    context_window: int | None = Field(default=None, ge=1024, le=10_000_000)
+    supports_tools: bool = True
+    supports_reasoning: bool = False
+    # 每百万 token 单价（元）
+    price_input: float = Field(default=0, ge=0)
+    price_output: float = Field(default=0, ge=0)
 
 
 class ModelUpdate(BaseModel):
@@ -79,3 +100,10 @@ class ModelUpdate(BaseModel):
     param_style: Literal["body", "prompt_suffix"] | None = None
     input_mode: InputMode | None = None
     enabled: bool | None = None
+    is_reference: bool | None = None
+    reference_tier: ReferenceTier | None = None
+    context_window: int | None = Field(default=None, ge=1024, le=10_000_000)
+    supports_tools: bool | None = None
+    supports_reasoning: bool | None = None
+    price_input: float | None = Field(default=None, ge=0)
+    price_output: float | None = Field(default=None, ge=0)

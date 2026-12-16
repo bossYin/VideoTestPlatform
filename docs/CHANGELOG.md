@@ -4,6 +4,18 @@
 
 ---
 
+## 2026-12-16 · 工程化：测试、Lint 与 CI
+
+**状态**：完成（本地 67 个后端用例全部通过，覆盖率 58%；前端 lint / tsc / build 通过；gitleaks 扫描全历史无泄露）
+
+- 修复 requirements.txt 漏换行，Pillow 与 cryptography 粘成一行导致无法安装。
+- 后端引入 ruff（lint + 格式化），全量格式化单独成一次提交，已写入 .git-blame-ignore-revs。
+- 新增后端测试与模拟中转站 tests/fakes.py：计价、加解密、适配器、鉴权与权限、Key 不明文回传、建批次校验、调度器端到端（成功 / 上游失败 / 可重试错误 / 不可重试错误 / 公平领取 / 崩溃恢复）。
+- 前端接入 ESLint，新增 lint / typecheck 脚本。
+- 新增 GitHub Actions CI 与 pre-commit 配置，main 走 PR 合并。
+
+---
+
 ## 2026-12-16 · 任务墙与对比页显示本批提示词
 
 **状态**：完成

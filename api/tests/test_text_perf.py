@@ -1,0 +1,52 @@
+"""性能与计费统计。"""
+
+from __future__ import annotations
+
+import pytest
+
+from app.textbench.perf import CallStat, compare_usage, percentile, summarize
+
+
+def call(
+    ok=True, ttft=100, latency=1100, prompt=10, completion=50, reasoning=None, chars=100, error=None
+):
+    return CallStat(ok, ttft, latency, prompt, completion, reasoning, chars, error)
+
+
+def test_percentile_interpolates():
+    assert percentile([], 0.5) is None
+    assert percentile([5], 0.9) == 5
+    assert percentile([1, 2, 3, 4], 0.5) == pytest.approx(2.5)
+    assert percentile([10, 20, 30, 40, 50], 0.9) == pytest.approx(46)
+
+
+def test_summarize_speed_errors_and_cost():
+    stats = summarize(
+        [call(), call(ttft=300, latency=2300), call(ok=False, error="PROVIDER_RATE_LIMIT")],
+        price_input=2,
+        price_output=8,
+    )
+    assert stats["succeeded"] == 2 and stats["failed"] == 1
+    assert stats["error_rate"] == pytest.approx(0.333)
+    assert stats["errors"] == {"PROVIDER_RATE_LIMIT": 1}
+    assert stats["ttft_p50_ms"] == 200
+    # 50 token / 1 秒、50 token / 2 秒
+    assert stats["speed_p50_tps"] == pytest.approx(37.5)
+    assert stats["tokens_per_char"] == pytest.approx(0.5)
+    assert stats["cost"] == pytest.approx((20 * 2 + 100 * 8) / 1e6, abs=1e-4)
+
+
+def test_reasoning_tokens_excluded_from_usage_ratio():
+    stats = summarize([call(completion=150, reasoning=100, chars=100)])
+    assert stats["tokens_per_char"] == pytest.approx(0.5)
+
+
+def test_pending_calls_do_not_count_as_errors():
+    stats = summarize([call(ok=False, error=None)])
+    assert stats["error_rate"] is None
+
+
+def test_usage_inflation_warning():
+    assert compare_usage({"tokens_per_char": 0.8}, {"tokens_per_char": 0.5})["status"] == "warn"
+    assert compare_usage({"tokens_per_char": 0.52}, {"tokens_per_char": 0.5})["status"] == "ok"
+    assert compare_usage({"tokens_per_char": None}, {"tokens_per_char": 0.5})["status"] == "unknown"

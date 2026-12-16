@@ -1,0 +1,98 @@
+"""性能与计费（docs/11 · 11.5 第 6 类）：从各类探针的响应里统计，只做提示，不参与判定。"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any
+
+
+@dataclass
+class CallStat:
+    ok: bool
+    ttft_ms: int | None
+    latency_ms: int | None
+    prompt_tokens: int | None
+    completion_tokens: int | None
+    reasoning_tokens: int | None
+    content_chars: int
+    error_code: str | None = None
+
+
+def percentile(values: list[float], q: float) -> float | None:
+    """线性插值分位数；q 取 0 到 1。"""
+    if not values:
+        return None
+    data = sorted(values)
+    pos = (len(data) - 1) * q
+    low = int(pos)
+    high = min(low + 1, len(data) - 1)
+    return data[low] + (data[high] - data[low]) * (pos - low)
+
+
+def _round(value: float | None, digits: int = 1) -> float | None:
+    return None if value is None else round(value, digits)
+
+
+def summarize(
+    calls: list[CallStat], price_input: float = 0.0, price_output: float = 0.0
+) -> dict[str, Any]:
+    finished = [c for c in calls if c.ok or c.error_code]
+    ok = [c for c in calls if c.ok]
+    ttfts = [float(c.ttft_ms) for c in ok if c.ttft_ms is not None]
+    speeds = [
+        c.completion_tokens / ((c.latency_ms - c.ttft_ms) / 1000)
+        for c in ok
+        if c.completion_tokens
+        and c.latency_ms
+        and c.ttft_ms is not None
+        and c.latency_ms > c.ttft_ms
+    ]
+    errors: dict[str, int] = {}
+    for c in finished:
+        if not c.ok and c.error_code:
+            errors[c.error_code] = errors.get(c.error_code, 0) + 1
+
+    # 输出用量倍率：每个可见字符计了多少输出 token（去掉思考 token），和参照比较
+    visible_tokens = 0
+    visible_chars = 0
+    for c in ok:
+        if c.completion_tokens is None or c.content_chars <= 0:
+            continue
+        visible_tokens += c.completion_tokens - (c.reasoning_tokens or 0)
+        visible_chars += c.content_chars
+
+    prompt_total = sum(c.prompt_tokens or 0 for c in ok)
+    completion_total = sum(c.completion_tokens or 0 for c in ok)
+    return {
+        "calls": len(calls),
+        "succeeded": len(ok),
+        "failed": len(finished) - len(ok),
+        "error_rate": _round((len(finished) - len(ok)) / len(finished), 3) if finished else None,
+        "errors": errors,
+        "ttft_p50_ms": _round(percentile(ttfts, 0.5), 0),
+        "ttft_p90_ms": _round(percentile(ttfts, 0.9), 0),
+        "speed_p50_tps": _round(percentile(speeds, 0.5)),
+        "tokens_per_char": _round(visible_tokens / visible_chars, 3) if visible_chars else None,
+        "prompt_tokens": prompt_total,
+        "completion_tokens": completion_total,
+        "cost": round((prompt_total * price_input + completion_total * price_output) / 1e6, 4),
+    }
+
+
+# 输出用量倍率比参照高出这么多，提示可能虚报输出用量
+INFLATION_WARN = 1.3
+
+
+def compare_usage(target: dict[str, Any], reference: dict[str, Any] | None) -> dict[str, Any]:
+    mine = target.get("tokens_per_char")
+    theirs = (reference or {}).get("tokens_per_char")
+    if not mine or not theirs:
+        return {"status": "unknown", "ratio": None, "note": "缺少用量数据，无法比较"}
+    ratio = round(mine / theirs, 2)
+    if ratio >= INFLATION_WARN:
+        return {
+            "status": "warn",
+            "ratio": ratio,
+            "note": f"同样长度的回答，计费 token 是参照的 {ratio} 倍，可能虚报输出用量",
+        }
+    return {"status": "ok", "ratio": ratio, "note": f"输出用量是参照的 {ratio} 倍，正常"}

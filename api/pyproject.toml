@@ -14,6 +14,9 @@ ignore = [
     "E501",  # 行宽交给 ruff format；中文长字符串不强行折行
 ]
 
+[tool.ruff.lint.isort]
+known-first-party = ["app", "tests"]
+
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["B011"]
 
@@ -37,3 +40,5 @@ branch = true
 [tool.coverage.report]
 show_missing = true
 skip_covered = true
+# 覆盖率只许涨不许跌：补了测试就把这个数往上调
+fail_under = 55

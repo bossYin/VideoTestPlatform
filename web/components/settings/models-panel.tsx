@@ -30,7 +30,7 @@ type FormState = {
   ratios: string[];
   durations: number[];
   resolutions: string[];
-  // 文本模型
+  // 代码生成模型
   context_window: string;
   supports_tools: boolean;
   supports_reasoning: boolean;
@@ -287,7 +287,7 @@ export default function ModelsPanel({ version }: { version: number }) {
               </datalist>
               <div className="hint">
                 不同中转对同一个模型叫法可能不同。这里填同一个名字，榜单和对比就会把它们当成同一个模型来比。
-                {isText ? "文本测评也靠它把中转和参照对应起来。" : null}
+                {isText ? "模型测评也靠它把中转和参照对应起来。" : null}
               </div>
             </div>
             {isText ? (

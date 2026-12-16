@@ -121,12 +121,12 @@ def _model_out(model: ProviderModel) -> dict:
 
 
 def _check_reference(model: ProviderModel) -> None:
-    """参照只用于文本模型；标为参照时必须给出等级，取消参照时清空等级。"""
+    """参照只用于代码生成模型；标为参照时必须给出等级，取消参照时清空等级。"""
     if not model.is_reference:
         model.reference_tier = None
         return
     if model.modality != "text":
-        raise AppError("VALIDATION_ERROR", "只有文本模型可以设为参照", 422)
+        raise AppError("VALIDATION_ERROR", "只有代码生成模型可以设为参照", 422)
     if model.reference_tier not in ("A", "B"):
         raise AppError("VALIDATION_ERROR", "设为参照时请选择等级：A 官方直连或 B 可信云厂商", 422)
 
@@ -225,7 +225,7 @@ async def update_provider(
     if payload.protocol:
         if modality_of(payload.protocol) != modality_of(provider.protocol):
             raise AppError(
-                "VALIDATION_ERROR", "视频平台和文本平台不能互相切换，请新建一个平台", 422
+                "VALIDATION_ERROR", "视频生成平台和代码生成平台不能互相切换，请新建一个平台", 422
             )
         provider.protocol = payload.protocol
     if payload.base_url:

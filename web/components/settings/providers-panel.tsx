@@ -268,7 +268,7 @@ export default function ProvidersPanel({ onChanged }: { onChanged?: () => void }
               <label>接口类型</label>
               <select value={form.protocol} onChange={(e) => changeProtocol(e.target.value)}>
                 {(["video", "text"] as Modality[]).map((modality) => {
-                  // 已有平台不能在视频与文本之间切换
+                  // 已有平台不能在视频生成与代码生成之间切换
                   const editingOther = form.id !== null && protocol && protocol.modality !== modality;
                   if (editingOther) return null;
                   return (
@@ -449,10 +449,10 @@ export default function ProvidersPanel({ onChanged }: { onChanged?: () => void }
       ) : (
         <div className="row-actions" style={{ marginBottom: 16 }}>
           <button className="btn btn-primary" onClick={() => startCreate("video")} disabled={protocols.length === 0}>
-            + 添加视频平台
+            + 添加视频生成平台
           </button>
           <button className="btn btn-primary" onClick={() => startCreate("text")} disabled={protocols.length === 0}>
-            + 添加文本模型平台
+            + 添加代码生成平台
           </button>
         </div>
       )}

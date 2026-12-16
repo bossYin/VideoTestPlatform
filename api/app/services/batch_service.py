@@ -124,7 +124,7 @@ async def create_batch(session: AsyncSession, user: User, payload: BatchCreate) 
         if not provider.enabled:
             raise _fail(f"平台 {provider.name} 已停用")
         if modality_of(provider.protocol) != "video":
-            raise _fail(f"平台 {provider.name} 是文本模型平台，不能用于视频测试")
+            raise _fail(f"平台 {provider.name} 是代码生成平台，不能用于视频测试")
         caps = capabilities(provider.protocol, provider.extra_json)
         if need_image and not caps["supports_image_ref"]:
             raise _fail(f"平台 {provider.name} 不支持参考图，请取消勾选该平台或去掉参考图")

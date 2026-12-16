@@ -51,7 +51,7 @@ export default function TopNav() {
         新建测试
       </Link>
 
-      <div className="sb-label">视频</div>
+      <div className="sb-label">视频生成</div>
       <nav className="sb-nav">
         <Link href="/workbench" className={"sb-link" + (pathname === "/workbench" ? " active" : "")}>
           <IconSpark size={17} />
@@ -63,11 +63,11 @@ export default function TopNav() {
         </Link>
       </nav>
 
-      <div className="sb-label">文本</div>
+      <div className="sb-label">代码生成</div>
       <nav className="sb-nav">
         <Link href="/text" className={"sb-link" + (textActive ? " active" : "")}>
           <IconBook size={17} />
-          <span>文本测评</span>
+          <span>模型测评</span>
         </Link>
       </nav>
 

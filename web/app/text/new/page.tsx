@@ -73,9 +73,9 @@ export default function NewTextBatchPage() {
       <div className="topbar">
         <div>
           <div className="eyebrow">
-            <Link href="/text">文本测评</Link> / 新建测评
+            <Link href="/text">模型测评</Link> / 新建测评
           </div>
-          <h1 className="title">新建文本测评</h1>
+          <h1 className="title">新建代码生成模型测评</h1>
           <div className="subtitle">选要测的中转通道，参照通道会按标准模型自动带上</div>
         </div>
         <Link href="/text" className="btn">
@@ -157,8 +157,8 @@ export default function NewTextBatchPage() {
               <h2 className="section-title">要测的通道</h2>
               {groups.length === 0 ? (
                 <div className="empty" style={{ padding: "28px 12px" }}>
-                  <div className="empty-title">还没有文本模型</div>
-                  <div style={{ marginBottom: 16 }}>先在设置里添加文本平台和模型</div>
+                  <div className="empty-title">还没有代码生成模型</div>
+                  <div style={{ marginBottom: 16 }}>先在设置里添加代码生成平台和模型</div>
                   <Link href="/settings" className="btn">
                     <IconSettings size={15} />
                     去设置

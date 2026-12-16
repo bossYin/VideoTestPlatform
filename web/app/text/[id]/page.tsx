@@ -17,7 +17,7 @@ import {
 } from "../../../lib/text";
 import { IconArrowLeft, IconStop } from "../../../components/icons";
 
-// 进度页用轮询而不是 SSE：文本调用很快，3 秒刷新一次足够，实现也更简单
+// 进度页用轮询而不是 SSE：模型调用很快，3 秒刷新一次足够，实现也更简单
 const POLL_MS = 3000;
 
 function probeName(probeId: string): string {
@@ -175,7 +175,7 @@ export default function TextReportPage() {
       <div className="topbar">
         <div>
           <div className="eyebrow">
-            <Link href="/text">文本测评</Link> / 报告
+            <Link href="/text">模型测评</Link> / 报告
           </div>
           <h1 className="title">{report?.name || "测评报告"}</h1>
           {report ? (

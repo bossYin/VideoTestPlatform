@@ -31,6 +31,12 @@ function CompareInner() {
   const [speed, setSpeed] = useState(1);
   const [muted, setMuted] = useState(true);
   const [zoom, setZoom] = useState(false);
+  // 放大后的平移量（占画面自身尺寸的百分比），所有画面同步
+  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [dragging, setDragging] = useState(false);
+  const dragRef = useRef<{ startX: number; startY: number; panX: number; panY: number; w: number; h: number } | null>(
+    null
+  );
   const [time, setTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const refs = useRef<Array<HTMLVideoElement | null>>([]);
@@ -122,6 +128,49 @@ function CompareInner() {
     });
   }
 
+  const ZOOM = 2;
+  const PAN_LIMIT = ((1 - 1 / ZOOM) / 2) * 100;
+  const clampPan = (v: number) => Math.max(-PAN_LIMIT, Math.min(PAN_LIMIT, v));
+
+  function toggleZoom() {
+    setZoom((prev) => !prev);
+    setPan({ x: 0, y: 0 });
+  }
+
+  function onPanStart(event: React.PointerEvent<HTMLDivElement>) {
+    if (!zoom || event.button !== 0) return;
+    const rect = event.currentTarget.getBoundingClientRect();
+    dragRef.current = {
+      startX: event.clientX,
+      startY: event.clientY,
+      panX: pan.x,
+      panY: pan.y,
+      w: rect.width,
+      h: rect.height,
+    };
+    event.currentTarget.setPointerCapture(event.pointerId);
+    setDragging(true);
+  }
+
+  function onPanMove(event: React.PointerEvent<HTMLDivElement>) {
+    const d = dragRef.current;
+    if (!d) return;
+    // 画面放大 ZOOM 倍后，鼠标移动 1px 对应平移 1/(ZOOM*尺寸) 的比例
+    setPan({
+      x: clampPan(d.panX + ((event.clientX - d.startX) / (ZOOM * d.w)) * 100),
+      y: clampPan(d.panY + ((event.clientY - d.startY) / (ZOOM * d.h)) * 100),
+    });
+  }
+
+  function onPanEnd(event: React.PointerEvent<HTMLDivElement>) {
+    if (!dragRef.current) return;
+    dragRef.current = null;
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+    setDragging(false);
+  }
+
   if (error) {
     return (
       <div className="shell">
@@ -209,7 +258,15 @@ function CompareInner() {
           <>
             <div className="compare-grid" data-count={chosen.length}>
               {chosen.map((job, index) => (
-                <div className="compare-cell" key={job.id}>
+                <div
+                  className={"compare-cell" + (zoom ? " zoomed" : "") + (dragging ? " dragging" : "")}
+                  key={job.id}
+                  onPointerDown={onPanStart}
+                  onPointerMove={onPanMove}
+                  onPointerUp={onPanEnd}
+                  onPointerCancel={onPanEnd}
+                  onDoubleClick={() => zoom && setPan({ x: 0, y: 0 })}
+                >
                   <span className="compare-label">
                     <b>{index + 1}</b>
                     {job.provider} · {job.model}
@@ -222,7 +279,10 @@ function CompareInner() {
                     muted={muted}
                     playsInline
                     preload="metadata"
-                    style={{ transform: zoom ? "scale(2)" : "scale(1)" }}
+                    draggable={false}
+                    style={{
+                      transform: zoom ? `scale(${ZOOM}) translate(${pan.x}%, ${pan.y}%)` : "none",
+                    }}
                     onTimeUpdate={() => onMasterTime(index)}
                     onLoadedMetadata={(event) => {
                       if (index === 0) setDuration(event.currentTarget.duration);
@@ -264,6 +324,7 @@ function CompareInner() {
                 <b>{time.toFixed(2)}s</b> / {duration ? duration.toFixed(2) : "-"}s
               </span>
               <span className="player-spacer" />
+              {zoom ? <span className="player-hint">拖动画面查看局部 · 双击复位</span> : null}
               <span className="player-seg">
                 {[0.25, 0.5, 1].map((value) => (
                   <button
@@ -277,8 +338,8 @@ function CompareInner() {
               </span>
               <button
                 className={"player-btn" + (zoom ? " active" : "")}
-                onClick={() => setZoom((prev) => !prev)}
-                title="局部放大"
+                onClick={toggleZoom}
+                title={zoom ? "取消放大" : "局部放大，放大后可拖动画面"}
               >
                 <IconZoom size={15} />
                 放大

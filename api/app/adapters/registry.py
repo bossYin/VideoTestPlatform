@@ -18,7 +18,7 @@ ADAPTERS: dict[str, type[ProviderAdapter]] = {
 }
 
 # 给设置页用的协议说明；supports_* 是默认能力，平台上可以单独覆盖。
-# modality 决定平台属于视频测评还是文本测评，一个平台只属于一种。
+# modality 决定平台属于视频生成还是代码生成，一个平台只属于一种。
 PROTOCOLS: list[dict[str, Any]] = [
     {
         "key": "ark",

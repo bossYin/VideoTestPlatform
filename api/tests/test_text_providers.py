@@ -193,7 +193,7 @@ async def test_video_batch_rejects_text_provider(admin_client):
         "/api/batches", json=batch_payload(provider["id"], [model["id"]])
     )
     assert resp.status_code == 422
-    assert "文本模型平台" in resp.json()["error"]["message"]
+    assert "代码生成平台" in resp.json()["error"]["message"]
 
 
 async def test_responses_protocol_provider(admin_client, monkeypatch):

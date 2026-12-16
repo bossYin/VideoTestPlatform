@@ -1,4 +1,4 @@
-// 文本测评：接口类型与展示用的文案
+// 代码生成模型测评（界面叫法；代码里仍用 text）：接口类型与展示用的文案
 
 export type SuiteTier = { key: string; label: string; calls_per_model: number };
 

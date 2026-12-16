@@ -10,7 +10,7 @@ export type Modality = "video" | "text";
 
 export const MODALITY_LABELS: Record<Modality, string> = {
   video: "视频生成",
-  text: "文本模型",
+  text: "代码生成",
 };
 
 export type Provider = {

@@ -108,7 +108,7 @@ async def create_text_batch(
     tier: str,
 ) -> dict[str, Any]:
     if not model_ids:
-        raise _fail("请至少选择一个文本模型")
+        raise _fail("请至少选择一个代码生成模型")
     try:
         suite = get_suite(suite_id)
         selection = suite.select(tier)
@@ -123,7 +123,7 @@ async def create_text_batch(
     for model_id in dict.fromkeys(model_ids):
         pair = by_id.get(model_id)
         if pair is None:
-            raise _fail(f"模型 {model_id} 不存在或不是文本模型")
+            raise _fail(f"模型 {model_id} 不存在或不是代码生成模型")
         model, provider = pair
         if not (model.enabled and provider.enabled):
             raise _fail(f"{provider.name} / {model.alias} 已停用")
@@ -137,7 +137,7 @@ async def create_text_batch(
 
     batch = Batch(
         id=new_id("tb"),
-        name=name.strip() or f"文本测评 {suite.name}",
+        name=name.strip() or f"模型测评 {suite.name}",
         created_by=user.id,
         status="running",
         modality="text",

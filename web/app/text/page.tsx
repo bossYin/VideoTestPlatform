@@ -30,8 +30,8 @@ export default function TextBatchesPage() {
     <div className="shell">
       <div className="topbar">
         <div>
-          <div className="eyebrow">文本 / 文本测评</div>
-          <h1 className="title">文本测评</h1>
+          <div className="eyebrow">代码生成 / 模型测评</div>
+          <h1 className="title">代码生成模型测评</h1>
           <div className="subtitle">用同一套题对比中转通道与参照通道，看模型是否被替换、掺水或注入</div>
         </div>
         <Link href="/text/new" className="btn btn-primary">
@@ -54,7 +54,7 @@ export default function TextBatchesPage() {
               <IconBook size={22} />
             </div>
             <div className="empty-title">还没有测评</div>
-            <div style={{ marginBottom: 16 }}>先在设置里添加文本平台和模型，再新建一次测评</div>
+            <div style={{ marginBottom: 16 }}>先在设置里添加代码生成平台和模型，再新建一次测评</div>
             <Link href="/text/new" className="btn btn-primary">
               <IconPlus size={15} />
               新建测评

@@ -48,7 +48,7 @@ export default function LoginPage() {
             <em>多家平台同屏对比</em>
           </h2>
           <p className="login-lede">
-            视频：多个中转平台同屏生成、逐帧对比、自动检测画质。文本：同一套题对比中转与参照，识别换模型、掺水与注入。
+            视频生成：多个中转平台同屏生成、逐帧对比、自动检测画质。代码生成：同一套题对比中转与参照，识别换模型、掺水与注入。
           </p>
           <div className="film-strip">
             <div>

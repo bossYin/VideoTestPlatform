@@ -175,6 +175,8 @@ export type SvgEntry = {
   sample_idx: number;
   status: string;
   valid: boolean | null;
+  // 清洗后的图里有没有动画（SVG 动画元素或 CSS 动画）
+  animated?: boolean | null;
   // 清洗过的 SVG；用 <img> 显示，不执行脚本
   svg: string | null;
   error: string | null;

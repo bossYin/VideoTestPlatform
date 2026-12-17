@@ -157,7 +157,8 @@ async def test_gallery_in_report(admin_client, session, svg_suite):
     ]
     first = gallery[0]
     assert first["title"] == "鹈鹕骑自行车"
-    assert first["prompt"] == "Generate an SVG of a pelican riding a bicycle"
+    assert first["prompt"].startswith("Generate an SVG of a pelican riding a bicycle.")
+    assert "looping animation" in first["prompt"]
     # 参照排在最前
     assert [e["channel"] for e in first["entries"]] == [str(ids["ref"]), str(ids["target"])]
     ref, target = first["entries"]
@@ -258,3 +259,16 @@ async def test_report_flags_unticked_thinking_model(admin_client, session):
         e for e in report["svg_gallery"][0]["entries"] if e["channel"] == str(ids["target"])
     )
     assert entry["error"] == "reasoning_exhausted"
+
+
+def test_detects_animation():
+    smil = '<svg xmlns="http://www.w3.org/2000/svg"><circle r="5"><animate attributeName="r" values="5;9;5" dur="1s" repeatCount="indefinite"/></circle></svg>'
+    css = '<svg xmlns="http://www.w3.org/2000/svg"><style>@keyframes spin { to { transform: rotate(360deg) } } .w { animation: spin 1s infinite }</style><circle class="w" r="5"/></svg>'
+    still = '<svg xmlns="http://www.w3.org/2000/svg"><circle r="5"/></svg>'
+    assert sanitize(smil)[1]["animated"] is True
+    assert sanitize(css)[1]["animated"] is True
+    assert sanitize(still)[1]["animated"] is False
+    # 用脚本做的动画会被删掉，不算动画
+    scripted = '<svg xmlns="http://www.w3.org/2000/svg"><script>setInterval(()=>{},10)</script><circle r="5"/></svg>'
+    cleaned, info = sanitize(scripted)
+    assert info["animated"] is False and "script" not in cleaned

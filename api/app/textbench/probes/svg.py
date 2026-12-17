@@ -29,6 +29,7 @@ CATEGORY = "svg"
 DEFAULT_MAX_TOKENS = 8192
 SYSTEM = (
     "只输出一段完整的 SVG 代码，从 <svg 开始到 </svg> 结束，不要解释。"
+    '画布固定为 viewBox="0 0 800 600"（4:3），画面铺满整个画布，不要留白边，不要写 width 和 height。'
     "需要动画时用 SVG 自带的动画元素（animate、animateTransform、animateMotion）或 <style> 里的 CSS 动画，"
     "不要用 JavaScript。"
 )

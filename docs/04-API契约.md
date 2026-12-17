@@ -366,12 +366,13 @@ data: {}
 ```json
 "svg_gallery": [{
   "probe_id": "svg/pelican-bicycle", "title": "鹈鹕骑自行车",
-  "prompt": "Generate an SVG of a pelican riding a bicycle",
-  "entries": [{"channel": "7", "sample_idx": 0, "status": "succeeded", "valid": true,
+  "prompt": "Generate an SVG of a pelican riding a bicycle. Make it a looping animation: ...",
+  "entries": [{"channel": "7", "sample_idx": 0, "status": "succeeded", "valid": true, "animated": true,
                "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" ...>...</svg>", "error": null,
                "completion_tokens": 1830, "latency_ms": 21500}]
 }]
 ```
+`animated`：清洗后的图里有没有动画（SVG 动画元素或 CSS 动画），没画出来时为 null。
 `svg` 是清洗过的 SVG（已删除脚本、事件属性和外部链接），前端必须用 `<img>` 加 data URL 显示。`valid` 为 `false` 时 `error`：`truncated`（输出被截断）/ `no_svg` / `invalid_xml` / `not_svg` / `doctype` / `too_large`；调用失败时是错误码。
 
 校准批次的报告多一个 `calibration` 字段（其他批次为 `null`）：

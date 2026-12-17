@@ -273,7 +273,7 @@ function ToolsScoreTable({ channels }: { channels: Channel[] }) {
               <th className="num">得分</th>
               <th className="num">题数</th>
               {types.map((t) => (
-                <th key={t} className="num">
+                <th key={t} className="num" style={{ whiteSpace: "nowrap" }}>
                   {TOOL_TYPE_LABELS[t]}
                 </th>
               ))}
@@ -292,7 +292,7 @@ function ToolsScoreTable({ channels }: { channels: Channel[] }) {
                   <td className="num" style={{ fontSize: 16, fontWeight: 600 }}>
                     {fmt(tools.score, 1)}
                   </td>
-                  <td className="num">
+                  <td className="num" style={{ whiteSpace: "nowrap" }}>
                     {tools.items_graded} / {tools.items_total}
                   </td>
                   {types.map((t) => (

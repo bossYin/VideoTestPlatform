@@ -5,13 +5,13 @@ from __future__ import annotations
 from collections import defaultdict
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..adapters.registry import protocol_info
 from ..core.errors import AppError
 from ..core.security import new_id
-from ..models.orm import Batch, Provider, ProviderModel, TextJob, User
+from ..models.orm import Batch, Provider, ProviderModel, TextJob, TextScore, User
 from . import calibrate, perf, scores
 from .probes import code as code_probe
 from .probes import fingerprint, get_probe
@@ -61,10 +61,29 @@ def _pick_reference(
 
 
 async def list_targets(session: AsyncSession) -> list[dict[str, Any]]:
-    """新建测评页：按标准模型分组列出文本模型，并标出每组会自动带上的参照。"""
+    """新建测评页：按标准模型分组列出文本模型，标出每组的参照通道和各通道已有的成绩。"""
     groups: dict[str, list[tuple[ProviderModel, Provider]]] = defaultdict(list)
     for model, provider in await _text_models(session):
         groups[canonical_of(model)].append((model, provider))
+    # 每个通道在各题库版本、档位下最新的成绩：新建测评页据此提示「已在榜单上，不必重跑」
+    recent: dict[int, dict[tuple[str, str, str], str]] = defaultdict(dict)
+    for model_id, suite_id, version, tier, created in (
+        await session.execute(
+            select(
+                TextScore.provider_model_id,
+                TextScore.suite_id,
+                TextScore.suite_version,
+                TextScore.tier,
+                func.max(TextScore.created_at),
+            ).group_by(
+                TextScore.provider_model_id,
+                TextScore.suite_id,
+                TextScore.suite_version,
+                TextScore.tier,
+            )
+        )
+    ).all():
+        recent[model_id][(suite_id, version, tier)] = created.isoformat() if created else ""
     result = []
     for canonical, members in sorted(groups.items()):
         reference = _pick_reference(members)
@@ -91,6 +110,10 @@ async def list_targets(session: AsyncSession) -> list[dict[str, Any]]:
                         "reference_tier": m.reference_tier,
                         "price_input": m.price_input,
                         "price_output": m.price_output,
+                        "scores": [
+                            {"suite_id": k[0], "suite_version": k[1], "tier": k[2], "created_at": v}
+                            for k, v in recent[m.id].items()
+                        ],
                     }
                     for m, p in members
                 ],

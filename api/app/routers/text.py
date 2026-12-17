@@ -13,7 +13,7 @@ from ..core.db import get_session
 from ..core.errors import AppError
 from ..deps import get_current_user
 from ..models.orm import AuditLog, Batch, TextJob, User
-from ..textbench import service
+from ..textbench import leaderboard, service
 from ..textbench.suite import list_suites
 
 router = APIRouter()
@@ -137,3 +137,41 @@ async def cancel_batch(
     session.add(AuditLog(user_id=user.id, action="cancel_text_batch", target=batch_id))
     await session.commit()
     return {"cancelled": int(result.rowcount or 0)}
+
+
+# ---------------- 榜单 ----------------
+
+
+@router.get("/leaderboard")
+async def get_leaderboard(
+    suite_id: str = Query(default="default", min_length=1, max_length=64),
+    version: str | None = Query(default=None, max_length=16),
+    tier: str = Query(default=leaderboard.DEFAULT_TIER, min_length=1, max_length=16),
+    _user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> dict:
+    return await leaderboard.board(session, suite_id=suite_id, version=version, tier=tier)
+
+
+@router.get("/leaderboard/compare")
+async def compare_scores(
+    a: str = Query(min_length=1, max_length=32),
+    b: str = Query(min_length=1, max_length=32),
+    _user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> dict:
+    return await leaderboard.compare(session, a, b)
+
+
+@router.get("/leaderboard/history")
+async def score_history(
+    provider_model_id: int,
+    suite_id: str = Query(min_length=1, max_length=64),
+    version: str = Query(min_length=1, max_length=16),
+    tier: str = Query(default=leaderboard.DEFAULT_TIER, min_length=1, max_length=16),
+    _user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> list[dict]:
+    return await leaderboard.history(
+        session, provider_model_id=provider_model_id, suite_id=suite_id, version=version, tier=tier
+    )

@@ -199,6 +199,21 @@ export const SVG_ERROR_LABELS: Record<string, string> = {
   too_large: "图太大，已拒绝",
 };
 
+/** SVG 自己的宽高比（宽 / 高），按 viewBox，其次 width / height；读不出或太离谱时按正方形。 */
+export function svgAspect(svg: string | null | undefined): number {
+  if (!svg) return 1;
+  const head = svg.slice(0, 2000).match(/<svg\b[^>]*>/i)?.[0] || "";
+  const box = head.match(/viewBox\s*=\s*["']\s*[-\d.]+[\s,]+[-\d.]+[\s,]+([\d.]+)[\s,]+([\d.]+)/i);
+  let ratio = box ? Number(box[1]) / Number(box[2]) : NaN;
+  if (!Number.isFinite(ratio) || ratio <= 0) {
+    const w = head.match(/\bwidth\s*=\s*["']\s*([\d.]+)(px)?\s*["']/i);
+    const h = head.match(/\bheight\s*=\s*["']\s*([\d.]+)(px)?\s*["']/i);
+    ratio = w && h ? Number(w[1]) / Number(h[1]) : NaN;
+  }
+  if (!Number.isFinite(ratio) || ratio <= 0) return 1;
+  return Math.min(2, Math.max(0.5, ratio));
+}
+
 export function svgDataUrl(svg: string): string {
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }

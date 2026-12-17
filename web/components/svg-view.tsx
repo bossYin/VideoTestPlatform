@@ -1,6 +1,6 @@
 "use client";
 
-import { SVG_ERROR_LABELS, SvgEntry, SvgGalleryItem, svgDataUrl } from "../lib/text";
+import { SVG_ERROR_LABELS, SvgEntry, SvgGalleryItem, svgAspect, svgDataUrl } from "../lib/text";
 
 // 报告页和榜单页共用的 SVG 显示：一律用 <img> 加 data URL，图里的脚本不会执行
 
@@ -11,21 +11,23 @@ export function SvgImage({ alt, ...props }: React.ImgHTMLAttributes<HTMLImageEle
   return <img alt={alt ?? ""} {...props} />;
 }
 
-/** 白底方形的一张图；没画出来时说明原因。点图回调放大。 */
+/** 白底的一张图，框按图自己的比例（或传入的 aspect）；没画出来时说明原因。点图回调放大。 */
 export function SvgPicture({
   entry,
   label,
   onZoom,
+  aspect,
 }: {
   entry: SvgEntry;
   label: string;
   onZoom?: (target: SvgZoomTarget) => void;
+  aspect?: number;
 }) {
   const finished = entry.status === "succeeded" || entry.status === "failed" || entry.status === "cancelled";
   return (
     <div
       style={{
-        aspectRatio: "1 / 1",
+        aspectRatio: String(aspect ?? svgAspect(entry.svg)),
         background: "#fff",
         display: "flex",
         alignItems: "center",
@@ -111,22 +113,29 @@ export function SvgRow({
   label: string;
   onZoom?: (target: SvgZoomTarget) => void;
 }) {
+  const entries = items.map(
+    (item) => item.entries.filter((e) => e.channel === channel).sort((a, b) => a.sample_idx - b.sample_idx)[0],
+  );
+  // 一行用同一个比例，图下的题目才能对齐：取画出来的图里出现最多的比例（多半是 4:3）
+  const counts = new Map<number, number>();
+  for (const e of entries) if (e?.svg) counts.set(svgAspect(e.svg), (counts.get(svgAspect(e.svg)) || 0) + 1);
+  const aspect = [...counts.entries()].sort((x, y) => y[1] - x[1])[0]?.[0] ?? 4 / 3;
   return (
-    <div style={{ display: "grid", gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))`, gap: 12 }}>
-      {items.map((item) => {
-        const entry = item.entries.filter((e) => e.channel === channel).sort((a, b) => a.sample_idx - b.sample_idx)[0];
+    <div style={{ display: "grid", gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))`, gap: 24 }}>
+      {items.map((item, i) => {
+        const entry = entries[i];
         return (
           <figure
             key={item.probe_id}
             style={{ margin: 0, border: "1px solid var(--border)", borderRadius: 10, overflow: "hidden" }}
           >
             {entry ? (
-              <SvgPicture entry={entry} label={`${label} 画的${item.title}`} onZoom={onZoom} />
+              <SvgPicture entry={entry} label={`${label} 画的${item.title}`} onZoom={onZoom} aspect={aspect} />
             ) : (
               <div
                 className="muted"
                 style={{
-                  aspectRatio: "1 / 1",
+                  aspectRatio: String(aspect),
                   display: "flex",
                   alignItems: "center",
                   justifyContent: "center",

@@ -422,7 +422,7 @@ function SvgGallery({ items, channels }: { items: SvgGalleryItem[]; channels: Ch
           并排放在一起，直观看出模型差距；只给人看，不计入能力分。点图可以放大，鼠标停在题目上看原题
         </div>
       </div>
-      <div style={{ padding: "12px 20px 20px", display: "grid", gap: 18 }}>
+      <div style={{ padding: "12px 20px 20px", display: "grid", gap: 28 }}>
         {galleryChannels(items).map((key) => {
           const c = byKey.get(key);
           const label = c ? `${c.provider_name} / ${c.alias}` : key;

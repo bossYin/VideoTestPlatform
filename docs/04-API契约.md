@@ -346,6 +346,20 @@ data: {}
 ```
 `length` 为 `8k` 这样的标签，`max` 表示按模型配置上下文长度测的档位；`truncation` 为 `null` 表示没发现截断；`errors` 是调用失败的错误码和次数。
 
+`code`、`tools`、`long_context` 汇总里都有 `ci`：得分的 95% 置信区间 `[下限, 上限]`（按题重抽样，题数不足 2 道时为 `null`）；`long_context` 也有 `items`（每道题的通过率）。
+
+批次结束后（`done` / `partial`），每个通道多一个 `vs_reference`，是和同一标准模型参照的逐类配对比较（参照自身和没有参照的为 `null`）；报告多一个 `comparison`，批次未结束时为 `null`：
+```json
+"vs_reference": {"tools": {"diff": -50.0, "ci": [-80.0, -20.0], "items": 10, "significant": true, "direction": "lower"}},
+"comparison": {
+  "tools": {
+    "ranking": [{"key": "7", "rank": 1, "tier": 1, "score": 100.0, "ci": [100.0, 100.0], "items": 10, "vs_leader": null}],
+    "pairs": [{"a": "7", "b": "9", "diff": 70.0, "ci": [40.0, 100.0], "items": 10, "significant": true, "direction": "higher"}]
+  }
+}
+```
+`diff` 是 A 减 B 的平均差（0 到 100 的分数单位），`direction`：`higher` / `lower` / `same`（不显著）/ `unknown`（共同的题不足 2 道）。`key` 是通道的 `provider_model_id`。`pairs` 每对只出现一次，反过来比较时取相反数。
+
 校准批次的报告多一个 `calibration` 字段（其他批次为 `null`）：
 ```json
 "calibration": {

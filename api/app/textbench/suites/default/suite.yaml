@@ -1,15 +1,17 @@
 # 默认公开题库（随代码入库），用于测试和演示。
 # 榜单正式使用的题放在 DATA_DIR/suites/ 下的私有题库里，不进 GitHub（docs/11 · 11.8）。
 name: 默认题库
-description: 公开示例题目：指纹 + 10 道代码题；工具调用、长上下文、SVG 在后续步骤补充。
+description: 公开示例题目：指纹、10 道代码题、10 道工具调用题；SVG 在后续步骤补充。
 tiers:
   quick:
     label: 快速
     categories:
       fingerprint: {count: all, samples: 1}
       code: {count: 5, samples: 2}
+      tools: {count: 6, samples: 2}
   full:
     label: 完整
     categories:
       fingerprint: {count: all, samples: 1}
       code: {count: all, samples: 4}
+      tools: {count: all, samples: 3}

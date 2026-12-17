@@ -15,6 +15,7 @@ from ..models.orm import Batch, Provider, ProviderModel, TextJob, User
 from . import calibrate, perf
 from .probes import code as code_probe
 from .probes import fingerprint, get_probe
+from .probes import long_context as long_probe
 from .probes import tools as tools_probe
 from .probes.base import request_to_json
 from .suite import CALIBRATE_TIER, SuiteError, get_suite
@@ -160,11 +161,16 @@ async def create_text_batch(
     cost = 0.0
     for model, provider, is_ref in channels.values():
         for item, samples in selection:
-            request = get_probe(item.category).build(item, model)
+            probe = get_probe(item.category)
+            request = probe.build(item, model)
             if request is None:
                 continue
             payload = request_to_json(request)
             tokens_in, tokens_out = _estimate_tokens(payload)
+            estimate_input = getattr(probe, "estimate_input_tokens", None)
+            if estimate_input is not None:
+                # 长上下文题的长文本发送时才生成，按目标长度估
+                tokens_in = estimate_input(request)
             for sample_idx in range(samples):
                 cost += (tokens_in * model.price_input + tokens_out * model.price_output) / 1e6
                 jobs.append(
@@ -221,6 +227,30 @@ def _call_stat(job: TextJob) -> perf.CallStat:
     )
 
 
+def _long_row(job: TextJob, items: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    grade = job.grade_json or {}
+    data = items.get(job.probe_id, {})
+    ok = job.status == "succeeded"
+    return {
+        "probe_id": job.probe_id,
+        # 调用失败的任务没有判分记录，长度和位置从题库里取
+        "length": grade.get("length") or long_probe.length_label(data.get("length", 0)),
+        "position": grade.get("position") or data.get("position") or "middle",
+        "target": long_probe.request_target(job.request_json),
+        "score": job.score if ok else None,
+        "prompt_tokens": (job.usage_json or {}).get("prompt_tokens") if ok else None,
+        "error_code": job.error_code if job.status == "failed" else None,
+    }
+
+
+def _suite_items(batch: Batch, category: str) -> dict[str, dict[str, Any]]:
+    try:
+        suite = get_suite(batch.suite_id or "")
+    except SuiteError:
+        return {}
+    return {item.probe_id: item.data for item in suite.items.get(category, [])}
+
+
 async def batch_report(session: AsyncSession, batch: Batch) -> dict[str, Any]:
     jobs = list(
         (
@@ -273,6 +303,7 @@ async def batch_report(session: AsyncSession, batch: Batch) -> dict[str, Any]:
 
     # 同一个标准模型内，目标通道和参照比较
     references = {c["canonical_model"]: c for c in channels if c["is_reference"]}
+    long_items: dict[str, dict[str, Any]] | None = None
     for channel in channels:
         reference = references.get(channel["canonical_model"])
         compare_with = None if reference is None or reference is channel else reference
@@ -301,6 +332,17 @@ async def batch_report(session: AsyncSession, batch: Batch) -> dict[str, Any]:
                         for j in rows
                     ]
                 )
+        long_rows = [
+            j
+            for j in channel["_rows"]
+            if j.category == "long_context" and j.status in ("succeeded", "failed")
+        ]
+        if long_rows:
+            if long_items is None:
+                long_items = _suite_items(batch, "long_context")
+            channel["long_context"] = long_probe.summarize(
+                [_long_row(j, long_items) for j in long_rows]
+            )
         channel["compared_with"] = (
             None
             if compare_with is None

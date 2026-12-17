@@ -307,7 +307,7 @@ export default function NewTextBatchPage() {
               <h2 className="section-title">预估</h2>
               <div className="muted">通道</div>
               <div className="stat-value">{selected.length}</div>
-              {!calibrating && selectedRefs ? (
+              {!calibrating && tier !== DRAW_TIER && selectedRefs ? (
                 <div className="muted" style={{ marginTop: 4 }}>
                   其中 {selectedRefs} 个参照通道，跑完成为原厂基准
                 </div>

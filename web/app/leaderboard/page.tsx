@@ -350,7 +350,7 @@ export default function LeaderboardPage() {
           </div>
         ) : (
           <div className="table-wrap">
-            <table className="list-table">
+            <table className="list-table" style={{ whiteSpace: "nowrap" }}>
               <thead>
                 <tr>
                   <th style={{ width: 32 }} title="勾选两条成绩做比较" />
@@ -403,7 +403,7 @@ export default function LeaderboardPage() {
                             ) : null}
                           </div>
                           <div className="muted" style={{ fontSize: 12 }}>
-                            {row.canonical_model} · {row.protocol_label}
+                            {row.canonical_model}
                           </div>
                         </td>
                         <td className="num">
@@ -465,7 +465,7 @@ export default function LeaderboardPage() {
                       {expanded === row.score_id ? (
                         <tr>
                           <td />
-                          <td colSpan={COLS - 1} style={{ fontSize: 13 }}>
+                          <td colSpan={COLS - 1} style={{ fontSize: 13, whiteSpace: "normal" }}>
                             {row.verdict_evidence.map((line) => (
                               <div key={line}>· {line}</div>
                             ))}

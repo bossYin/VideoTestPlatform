@@ -22,6 +22,8 @@ from .scores import CATEGORIES, stored_rates
 # 成绩超过这么久标灰，提示可能已经过时
 STALE_DAYS = 30
 DEFAULT_TIER = "full"
+# 综合排名在 rankings、vs_reference、compare 里用的键
+OVERALL = "overall"
 
 
 def _iso(value: datetime | None) -> str | None:
@@ -30,6 +32,19 @@ def _iso(value: datetime | None) -> str | None:
 
 def _aware(value: datetime) -> datetime:
     return value if value.tzinfo else value.replace(tzinfo=UTC)
+
+
+def _paired_all(
+    mine: dict[str, stats.Rates], theirs: dict[str, stats.Rates], weights: dict[str, float]
+) -> dict[str, Any]:
+    """逐类配对比较，再加一条综合分的配对比较（两边都有全部类别时才有意义）。"""
+    out: dict[str, Any] = {}
+    if weights:
+        out[OVERALL] = stats.composite_paired(mine, theirs, weights)
+    for c in CATEGORIES:
+        if mine.get(c) and theirs.get(c):
+            out[c] = stats.paired(mine[c], theirs[c])
+    return out
 
 
 async def versions(session: AsyncSession, suite_id: str, tier: str) -> list[dict[str, Any]]:
@@ -98,6 +113,7 @@ async def board(
             "version": None,
             "tier": tier,
             "versions": known,
+            "weights": {},
             "rows": [],
             "rankings": {},
         }
@@ -120,19 +136,18 @@ async def board(
 
     now = datetime.now(UTC)
     rows = []
-    rates_by_key: dict[str, dict[str, stats.Rates]] = {}
+    rates_by_key = {str(s.provider_model_id): stored_rates(s) for s, _, _ in latest.values()}
+    # 综合分的权重只在这张榜实际出现的类别里归一
+    weights = stats.weights_for(
+        [c for c in CATEGORIES if any(r.get(c) for r in rates_by_key.values())]
+    )
     for score, model, provider in latest.values():
         key = str(score.provider_model_id)
-        rates_by_key[key] = stored_rates(score)
         baseline = baselines.get(score.canonical_model)
         vs_reference = None
         if baseline is not None and baseline[0].id != score.id:
             theirs = stored_rates(baseline[0])
-            vs_reference = {
-                c: stats.paired(rates_by_key[key][c], theirs[c])
-                for c in CATEGORIES
-                if rates_by_key[key].get(c) and theirs.get(c)
-            }
+            vs_reference = _paired_all(rates_by_key[key], theirs, weights)
         created = _aware(score.created_at) if score.created_at else None
         evidence = score.evidence_json or {}
         rows.append(
@@ -149,6 +164,7 @@ async def board(
                 "is_reference": score.is_reference,
                 "reference_tier": model.reference_tier if score.is_reference else None,
                 "categories": {c: _category(score, c) for c in CATEGORIES},
+                "composite": stats.composite_score(rates_by_key[key], weights),
                 "perf": score.perf_json or {},
                 "verdict": score.verdict,
                 "verdict_label": evidence.get("label"),
@@ -166,12 +182,25 @@ async def board(
         entries = [(k, r[category]) for k, r in rates_by_key.items() if r.get(category)]
         if entries:
             rankings[category] = stats.rank(entries)
-    rows.sort(key=lambda r: (-((r["categories"]["code"] or {}).get("score") or -1), r["key"]))
+    if weights:
+        rankings[OVERALL] = stats.rank_composite(list(rates_by_key.items()), weights)
+
+    def order(row: dict[str, Any]) -> tuple[float, float, str]:
+        overall = row["composite"]["score"]
+        code = (row["categories"]["code"] or {}).get("score")
+        return (
+            -(overall if overall is not None else -1),
+            -(code if code is not None else -1),
+            row["key"],
+        )
+
+    rows.sort(key=order)
     return {
         "suite_id": suite_id,
         "version": version,
         "tier": tier,
         "versions": known,
+        "weights": weights,
         "rows": rows,
         "rankings": rankings,
     }
@@ -190,13 +219,8 @@ async def compare(session: AsyncSession, a: str, b: str) -> dict[str, Any]:
     if (first.suite_id, first.suite_version) != (second.suite_id, second.suite_version):
         raise AppError("VALIDATION_ERROR", "两条成绩来自不同的题库版本，不能比较", 422)
     mine, theirs = stored_rates(first), stored_rates(second)
-    return {
-        "a": a,
-        "b": b,
-        "categories": {
-            c: stats.paired(mine[c], theirs[c]) for c in CATEGORIES if mine.get(c) and theirs.get(c)
-        },
-    }
+    weights = stats.weights_for([c for c in CATEGORIES if mine.get(c) or theirs.get(c)])
+    return {"a": a, "b": b, "categories": _paired_all(mine, theirs, weights)}
 
 
 async def history(

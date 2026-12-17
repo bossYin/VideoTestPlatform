@@ -35,7 +35,7 @@ import {
   TOKENIZER_LABELS,
   VERDICT_LABELS,
 } from "../../../lib/text";
-import { galleryChannels, SvgRow, SvgZoom, SvgZoomTarget } from "../../../components/svg-view";
+import { galleryChannels, SvgRow, SvgZoom, SvgZoomTarget, useSvgRatings } from "../../../components/svg-view";
 import { IconArrowLeft, IconStop } from "../../../components/icons";
 
 // 进度页用轮询而不是 SSE：模型调用很快，3 秒刷新一次足够，实现也更简单
@@ -409,8 +409,9 @@ function ComparisonCard({ report }: { report: TextReport }) {
 }
 
 // 用 data: URL 的 <img> 显示 SVG：浏览器不会执行里面的脚本，也不加载外部资源
-function SvgGallery({ items, channels }: { items: SvgGalleryItem[]; channels: Channel[] }) {
+function SvgGallery({ items: raw, channels }: { items: SvgGalleryItem[]; channels: Channel[] }) {
   const [zoom, setZoom] = useState<SvgZoomTarget | null>(null);
+  const { items, rate, error } = useSvgRatings(raw);
   if (items.length === 0) return null;
   const byKey = new Map(channels.map((c) => [String(c.provider_model_id), c]));
   return (
@@ -419,8 +420,10 @@ function SvgGallery({ items, channels }: { items: SvgGalleryItem[]; channels: Ch
         <h2 className="section-title">SVG 画廊（鹈鹕测试）</h2>
         <div className="card-desc" style={{ margin: 0 }}>
           每个通道一行，{items.map((g) => g.title).join("、")}
-          并排放在一起，直观看出模型差距；只给人看，不计入能力分。点图可以放大，鼠标停在题目上看原题
+          并排放在一起，直观看出模型差距；只给人看，不计入能力分。点图可以放大，鼠标停在题目上看原题；图下点星打 1 到 5
+          分，榜单下方的画廊按平均分排序
         </div>
+        {error ? <div className="alert alert-error">{error}</div> : null}
       </div>
       <div style={{ padding: "12px 20px 20px", display: "grid", gap: 28 }}>
         {galleryChannels(items).map((key) => {
@@ -432,7 +435,7 @@ function SvgGallery({ items, channels }: { items: SvgGalleryItem[]; channels: Ch
                 {label}
                 {c?.is_reference ? <span className="badge badge-ok">参照</span> : null}
               </div>
-              <SvgRow items={items} channel={key} label={label} onZoom={setZoom} />
+              <SvgRow items={items} channel={key} label={label} onZoom={setZoom} onRate={rate} />
             </div>
           );
         })}

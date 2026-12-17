@@ -20,6 +20,8 @@ import {
   weightsText,
 } from "../../lib/text";
 import { OriginalsCard } from "./originals";
+import { RatedGallery } from "./rated-gallery";
+import { useSvgRatings } from "../../components/svg-view";
 import { IconPlus, IconTrophy } from "../../components/icons";
 
 type SortKey = "overall" | "code" | "tools" | "long_context" | "ttft" | "speed" | "cost";
@@ -94,7 +96,10 @@ export default function LeaderboardPage() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [sort, setSort] = useState<SortKey>("overall");
-  const [drawings, setDrawings] = useState<Drawings | null>(null);
+  const [rawDrawings, setDrawings] = useState<Drawings | null>(null);
+  // 打分后本地立刻更新，原厂基准区和下方画廊共用一份
+  const { items: ratedItems, rate, error: rateError } = useSvgRatings(rawDrawings?.items);
+  const drawings = rawDrawings ? { ...rawDrawings, items: ratedItems } : null;
   const [modelFilter, setModelFilter] = useState("");
   const [providerFilter, setProviderFilter] = useState("");
   const [picked, setPicked] = useState<string[]>([]);
@@ -323,7 +328,8 @@ export default function LeaderboardPage() {
         ) : null}
       </div>
 
-      <OriginalsCard board={board} drawings={drawings} />
+      <OriginalsCard board={board} drawings={drawings} onRate={rate} />
+      {rateError ? <div className="alert alert-error">{rateError}</div> : null}
 
       {picked.length === 2 ? (
         <div className="card" style={{ marginBottom: 16 }}>
@@ -548,6 +554,8 @@ export default function LeaderboardPage() {
           {board?.weights ? weightsText(board.weights) : ""}；勾选任意两行看配对比较；成绩超过 30 天标灰。
         </div>
       ) : null}
+
+      <RatedGallery drawings={drawings} onRate={rate} />
     </div>
   );
 }

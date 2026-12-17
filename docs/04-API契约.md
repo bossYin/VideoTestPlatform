@@ -367,12 +367,13 @@ data: {}
 "svg_gallery": [{
   "probe_id": "svg/pelican-bicycle", "title": "鹈鹕骑自行车",
   "prompt": "Generate an SVG of a pelican riding a bicycle. Make it a looping animation: ...",
-  "entries": [{"channel": "7", "sample_idx": 0, "status": "succeeded", "valid": true, "animated": true,
+  "entries": [{"channel": "7", "job_id": "tj_...", "sample_idx": 0, "status": "succeeded", "valid": true, "animated": true,
                "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" ...>...</svg>", "error": null,
                "completion_tokens": 1830, "latency_ms": 21500}]
 }]
 ```
 `animated`：清洗后的图里有没有动画（SVG 动画元素或 CSS 动画），没画出来时为 null。
+`job_id` 是这张图对应的任务，评分用；`rating` / `rating_count` / `my_score` 是所有人的平均分、评分人数和当前用户打的分（没人评过为 `null` / `0` / `null`）。
 `svg` 是清洗过的 SVG（已删除脚本、事件属性和外部链接），前端必须用 `<img>` 加 data URL 显示。`valid` 为 `false` 时 `error`：`truncated`（输出被截断）/ `no_svg` / `invalid_xml` / `not_svg` / `doctype` / `too_large`；调用失败时是错误码。
 
 校准批次的报告多一个 `calibration` 字段（其他批次为 `null`）：
@@ -436,11 +437,21 @@ data: {}
 ```json
 {
   "channels": [{"key": "2", "provider_model_id": 2, "provider_name": "参照平台", "alias": "DeepSeek V3", "canonical_model": "deepseek-v3",
-                "is_reference": true, "reference_tier": "A", "original": true, "batch_id": "tb_...", "created_at": "..."}],
-  "items": [{"probe_id": "svg/pelican-bicycle", "title": "鹈鹕骑自行车", "prompt": "...", "entries": [...]}]
+                "is_reference": true, "reference_tier": "A", "original": true, "batch_id": "tb_...", "created_at": "...",
+                "rating": 4.25, "rated": 2, "reviews": 3}],
+  "items": [{"probe_id": "svg/pelican-bicycle", "title": "鹈鹕骑自行车", "prompt": "...", "entries": [...]}],
+  "by_rating": ["2", "5", "7"]
 }
 ```
 `original` 标出每个标准模型当前的原厂通道（标了参照的，A 级优先），榜单顶部的「原厂基准」用它。`items` 的格式同报告里的 `svg_gallery`。
+`rating` 是通道的人工评分：每题第一张图的平均分再取平均（每张图权重相同），没评过为 `null`；`rated` 是评过的图数，`reviews` 是评分总人次。`by_rating` 是按评分从高到低的通道顺序（同分时人次多的在前），没评过的在最后。
+
+### PUT /api/text/jobs/{job_id}/review
+给一张 SVG 图打分（T7b）。请求 `{"score": 1..5 或 null, "comment": "可选，最多 500 字"}`；每人每张图一个分，再打覆盖，`score` 为 `null` 撤销自己的评分。返回这张图的最新评分：
+```json
+{"job_id": "tj_...", "rating": 4.5, "rating_count": 2, "my_score": 5}
+```
+不是画图题的任务或不存在：404；图没画出来（`valid` 不为真）或分数越界：422。只给人看，不计入能力分。
 
 ### GET /api/text/leaderboard/compare?a=&b=
 两条成绩（`score_id`）逐类配对比较，另有综合一项 `overall`：`{"a": "...", "b": "...", "categories": {"code": {"diff": 30.0, "ci": [...], "items": 10, "significant": true, "direction": "higher"}}}`。`diff` 是 A 减 B。两条成绩不在同一题库版本时返回 422，不存在时 404。

@@ -256,6 +256,25 @@ class TextScore(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
+class TextReview(Base):
+    """SVG 图的人工评分（docs/11 · 11.7）：每人对每张图一个 1 到 5 分，再打会覆盖。只给人看，不计入能力分。"""
+
+    __tablename__ = "text_reviews"
+    __table_args__ = (UniqueConstraint("text_job_id", "user_id", name="uq_text_reviews_job_user"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    text_job_id: Mapped[str] = mapped_column(
+        ForeignKey("text_jobs.id", ondelete="CASCADE"), index=True
+    )
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    score: Mapped[int] = mapped_column(Integer)
+    comment: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow
+    )
+
+
 class Asset(Base):
     __tablename__ = "assets"
     __table_args__ = (Index("ix_assets_sha256", "sha256"),)

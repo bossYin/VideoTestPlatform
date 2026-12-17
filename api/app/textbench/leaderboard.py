@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..adapters.registry import protocol_info
 from ..core.errors import AppError
 from ..models.orm import Batch, Provider, ProviderModel, TextJob, TextScore
-from . import stats
+from . import reviews, stats
 from .probes import svg as svg_probe
 from .scores import CATEGORIES, stored_rates
 from .suite import SuiteError, get_suite
@@ -252,11 +252,14 @@ async def history(
     ]
 
 
-async def drawings(session: AsyncSession, *, suite_id: str) -> dict[str, Any]:
+async def drawings(
+    session: AsyncSession, *, suite_id: str, user_id: int | None = None
+) -> dict[str, Any]:
     """榜单的画廊：每个通道最近一次画的 SVG（任何档位都算，包括只画图的「绘图」档）。
 
-    返回 {"channels": [通道信息], "items": 画廊（按题分组，同报告里的 svg_gallery）}。
-    channels 里标出每个标准模型当前的原厂通道（参照，A 级优先），榜单顶部用它。
+    返回 {"channels": [通道信息], "items": 画廊（按题分组，同报告里的 svg_gallery）, "by_rating": [通道]}。
+    channels 里标出每个标准模型当前的原厂通道（参照，A 级优先），榜单顶部用它；
+    每个通道带人工评分（T7b），by_rating 是按评分从高到低的通道顺序，没评过的排在最后。
     """
     finished = await session.execute(
         select(TextJob.provider_model_id, TextJob.batch_id, func.max(Batch.created_at))
@@ -275,7 +278,7 @@ async def drawings(session: AsyncSession, *, suite_id: str) -> dict[str, Any]:
         if current is None or (created and (current[1] is None or created > current[1])):
             latest[model_id] = (batch_id, created)
     if not latest:
-        return {"channels": [], "items": []}
+        return {"channels": [], "items": [], "by_rating": []}
 
     pairs = await session.execute(
         select(ProviderModel, Provider)
@@ -326,4 +329,22 @@ async def drawings(session: AsyncSession, *, suite_id: str) -> dict[str, Any]:
     except SuiteError:
         items = []
     entries = [{"key": c["key"], "jobs": by_model[c["provider_model_id"]]} for c in channels]
-    return {"channels": channels, "items": svg_probe.gallery(items, entries)}
+    gallery = svg_probe.gallery(items, entries)
+    await reviews.attach(session, gallery, user_id)
+    ratings = reviews.channel_ratings(gallery)
+    for channel in channels:
+        rating = ratings.get(channel["key"], {})
+        channel["rating"] = rating.get("rating")
+        channel["rated"] = rating.get("rated", 0)
+        channel["reviews"] = rating.get("reviews", 0)
+    by_rating = sorted(
+        channels,
+        key=lambda c: (
+            c["rating"] is None,
+            -(c["rating"] or 0),
+            -c["reviews"],
+            c["canonical_model"],
+            c["provider_name"],
+        ),
+    )
+    return {"channels": channels, "items": gallery, "by_rating": [c["key"] for c in by_rating]}

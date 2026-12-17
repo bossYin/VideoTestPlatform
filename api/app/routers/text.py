@@ -13,7 +13,7 @@ from ..core.db import get_session
 from ..core.errors import AppError
 from ..deps import get_current_user
 from ..models.orm import AuditLog, Batch, TextJob, User
-from ..textbench import leaderboard, service
+from ..textbench import leaderboard, reviews, service
 from ..textbench.suite import list_suites
 
 router = APIRouter()
@@ -114,10 +114,12 @@ async def _text_batch(session: AsyncSession, batch_id: str) -> Batch:
 @router.get("/batches/{batch_id}")
 async def get_batch(
     batch_id: str,
-    _user: User = Depends(get_current_user),
+    user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ) -> dict:
-    return await service.batch_report(session, await _text_batch(session, batch_id))
+    return await service.batch_report(
+        session, await _text_batch(session, batch_id), user_id=user.id
+    )
 
 
 @router.post("/batches/{batch_id}/cancel")
@@ -166,10 +168,42 @@ async def compare_scores(
 @router.get("/leaderboard/drawings")
 async def leaderboard_drawings(
     suite_id: str = Query(default="default", min_length=1, max_length=64),
-    _user: User = Depends(get_current_user),
+    user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ) -> dict:
-    return await leaderboard.drawings(session, suite_id=suite_id)
+    return await leaderboard.drawings(session, suite_id=suite_id, user_id=user.id)
+
+
+class SvgReviewIn(BaseModel):
+    # null 表示撤销自己的评分
+    score: int | None = Field(default=None, ge=reviews.MIN_SCORE, le=reviews.MAX_SCORE)
+    comment: str | None = Field(default=None, max_length=500)
+
+
+@router.put("/jobs/{job_id}/review")
+async def review_svg(
+    job_id: str,
+    payload: SvgReviewIn,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> dict:
+    """给一张 SVG 图打 1 到 5 分（再打覆盖，score 为 null 撤销）。只给人看，不计入能力分。"""
+    job = await session.get(TextJob, job_id)
+    if job is None or job.category != "svg":
+        raise AppError("NOT_FOUND", "图不存在", 404)
+    if not (job.grade_json or {}).get("valid"):
+        raise AppError("VALIDATION_ERROR", "这张图没画出来，不能评分", 422)
+    await reviews.set_score(
+        session, job_id=job_id, user_id=user.id, score=payload.score, comment=payload.comment
+    )
+    await session.commit()
+    stat = (await reviews.job_stats(session, [job_id], user.id)).get(job_id, {})
+    return {
+        "job_id": job_id,
+        "rating": stat.get("rating"),
+        "rating_count": stat.get("rating_count", 0),
+        "my_score": stat.get("my_score"),
+    }
 
 
 @router.get("/leaderboard/history")

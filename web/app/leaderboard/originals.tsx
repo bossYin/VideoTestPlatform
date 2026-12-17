@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { Board, BoardRow, CATEGORY_LABELS, daysAgo, Drawings, fmt, SCORE_CATEGORIES } from "../../lib/text";
-import { SvgRow, SvgZoom, SvgZoomTarget } from "../../components/svg-view";
+import { RateFn, SvgRow, SvgZoom, SvgZoomTarget } from "../../components/svg-view";
 
 type Original = {
   canonical: string;
@@ -64,7 +64,15 @@ function Stat({ label, value, ci }: { label: string; value: number | null | unde
   );
 }
 
-export function OriginalsCard({ board, drawings }: { board: Board | null; drawings: Drawings | null }) {
+export function OriginalsCard({
+  board,
+  drawings,
+  onRate,
+}: {
+  board: Board | null;
+  drawings: Drawings | null;
+  onRate?: RateFn;
+}) {
   const [zoom, setZoom] = useState<SvgZoomTarget | null>(null);
   const originals = collect(board, drawings);
   if (originals.length === 0) return null;
@@ -130,7 +138,13 @@ export function OriginalsCard({ board, drawings }: { board: Board | null; drawin
               <div>
                 {hasDrawings ? (
                   <>
-                    <SvgRow items={items} channel={o.drawingKey as string} label={o.label} onZoom={setZoom} />
+                    <SvgRow
+                      items={items}
+                      channel={o.drawingKey as string}
+                      label={o.label}
+                      onZoom={setZoom}
+                      onRate={onRate}
+                    />
                     {drawn ? (
                       <div className="muted" style={{ fontSize: 12, marginTop: 6 }}>
                         <Link href={`/text/${drawn.batch_id}`}>{when(drawn.created_at)}画的</Link>

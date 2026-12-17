@@ -207,7 +207,7 @@ async def test_draw_tier_writes_no_scores(admin_client, session):
     assert [g["probe_id"] for g in drawn["items"]][0] == "svg/pelican-bicycle"
     assert len(drawn["items"][0]["entries"]) == 2
     empty = (await admin_client.get("/api/text/leaderboard/drawings?suite_id=nothing")).json()
-    assert empty == {"channels": [], "items": []}
+    assert empty == {"channels": [], "items": [], "by_rating": []}
 
 
 def test_reasoning_budget_and_exhausted_error():
@@ -272,3 +272,76 @@ def test_detects_animation():
     scripted = '<svg xmlns="http://www.w3.org/2000/svg"><script>setInterval(()=>{},10)</script><circle r="5"/></svg>'
     cleaned, info = sanitize(scripted)
     assert info["animated"] is False and "script" not in cleaned
+
+
+async def test_rate_drawings_and_sort_by_rating(admin_client, session):
+    from app.models.orm import TextJob, TextReview, User
+
+    ids = await setup_channels(admin_client)
+    resp = await create(admin_client, [ids["target"], ids["ref"]], suite_id="default", tier="draw")
+    batch_id = resp.json()["batch_id"]
+    router = RelayRouter(
+        {
+            REF_HOST: FakeTextRelay(responder=drawer(CIRCLE)),
+            TARGET_HOST: FakeTextRelay(responder=drawer("<svg><rect></svg>")),
+        }
+    )
+    await run_all(router, session)
+    report = (await admin_client.get(f"/api/text/batches/{batch_id}")).json()
+    ref_entries = [g["entries"][0] for g in report["svg_gallery"]]
+    target_entry = report["svg_gallery"][0]["entries"][1]
+    assert all(e["job_id"] and e["rating"] is None and e["rating_count"] == 0 for e in ref_entries)
+
+    # 打分、改分，再由另一个人打一次：图的分数取平均，my_score 是自己的
+    job_id = ref_entries[0]["job_id"]
+    first = await admin_client.put(f"/api/text/jobs/{job_id}/review", json={"score": 2})
+    assert first.status_code == 200, first.text
+    again = (await admin_client.put(f"/api/text/jobs/{job_id}/review", json={"score": 5})).json()
+    assert again == {"job_id": job_id, "rating": 5, "rating_count": 1, "my_score": 5}
+    other = User(username="rater", password_hash="x")
+    session.add(other)
+    await session.flush()
+    session.add(TextReview(text_job_id=job_id, user_id=other.id, score=4))
+    await session.commit()
+    await admin_client.put(f"/api/text/jobs/{ref_entries[1]['job_id']}/review", json={"score": 3})
+
+    report = (await admin_client.get(f"/api/text/batches/{batch_id}")).json()
+    entry = report["svg_gallery"][0]["entries"][0]
+    assert entry["rating"] == 4.5 and entry["rating_count"] == 2 and entry["my_score"] == 5
+
+    # 通道分是各张图平均分的平均：(4.5 + 3) / 2；没评过的通道排在最后
+    drawn = (await admin_client.get("/api/text/leaderboard/drawings?suite_id=default")).json()
+    by_key = {c["key"]: c for c in drawn["channels"]}
+    ref = by_key[str(ids["ref"])]
+    assert ref["rating"] == 3.75 and ref["rated"] == 2 and ref["reviews"] == 3
+    assert by_key[str(ids["target"])]["rating"] is None
+    assert drawn["by_rating"] == [str(ids["ref"]), str(ids["target"])]
+
+    # 撤销评分
+    undone = (
+        await admin_client.put(
+            f"/api/text/jobs/{ref_entries[1]['job_id']}/review", json={"score": None}
+        )
+    ).json()
+    assert undone["rating"] is None and undone["rating_count"] == 0 and undone["my_score"] is None
+
+    # 分数越界、没画出来的图、不是画图题的任务都不能评
+    assert (
+        await admin_client.put(f"/api/text/jobs/{job_id}/review", json={"score": 6})
+    ).status_code == 422
+    assert (
+        await admin_client.put(f"/api/text/jobs/{job_id}/review", json={"score": 0})
+    ).status_code == 422
+    bad = await admin_client.put(
+        f"/api/text/jobs/{target_entry['job_id']}/review", json={"score": 3}
+    )
+    assert bad.status_code == 422
+    assert (
+        await admin_client.put("/api/text/jobs/nope/review", json={"score": 3})
+    ).status_code == 404
+    job = await session.get(TextJob, job_id)
+    job.category = "code"
+    await session.commit()
+    assert (
+        await admin_client.put(f"/api/text/jobs/{job_id}/review", json={"score": 3})
+    ).status_code == 404

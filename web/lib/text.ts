@@ -1,5 +1,7 @@
 // 代码生成模型测评（界面叫法；代码里仍用 text）：接口类型与展示用的文案
 
+import { api } from "./api";
+
 export type SuiteTier = { key: string; label: string; calls_per_model: number };
 
 export type Suite = {
@@ -172,6 +174,8 @@ export type CategoryComparison = {
 
 export type SvgEntry = {
   channel: string;
+  // 这张图对应的任务 ID，评分用
+  job_id?: string;
   sample_idx: number;
   status: string;
   valid: boolean | null;
@@ -182,7 +186,36 @@ export type SvgEntry = {
   error: string | null;
   completion_tokens: number | null;
   latency_ms: number | null;
+  // 人工评分（T7b）：所有人的平均分、评分人数、我打的分
+  rating?: number | null;
+  rating_count?: number;
+  my_score?: number | null;
 };
+
+export type SvgRating = { job_id: string; rating: number | null; rating_count: number; my_score: number | null };
+
+/** 给一张图打 1 到 5 分；score 为 null 撤销自己的评分。 */
+export function rateSvg(jobId: string, score: number | null): Promise<SvgRating> {
+  return api<SvgRating>(`/api/text/jobs/${encodeURIComponent(jobId)}/review`, {
+    method: "PUT",
+    body: JSON.stringify({ score }),
+  });
+}
+
+/** 一个通道的评分：每题第一张图的平均分再取平均（和后端 reviews.channel_ratings 一致）。 */
+export function channelRating(items: SvgGalleryItem[], channel: string): { rating: number | null; reviews: number } {
+  const scores: number[] = [];
+  let reviews = 0;
+  for (const item of items) {
+    const entry = item.entries.filter((e) => e.channel === channel).sort((a, b) => a.sample_idx - b.sample_idx)[0];
+    if (entry?.rating != null) {
+      scores.push(entry.rating);
+      reviews += entry.rating_count || 0;
+    }
+  }
+  if (!scores.length) return { rating: null, reviews: 0 };
+  return { rating: Math.round((scores.reduce((a, b) => a + b, 0) / scores.length) * 100) / 100, reviews };
+}
 
 export type SvgGalleryItem = {
   probe_id: string;
@@ -556,9 +589,14 @@ export type DrawingChannel = {
   original: boolean;
   batch_id: string;
   created_at: string | null;
+  // 人工评分（T7b）：各张图平均分的平均、评过的图数、评分总人次
+  rating?: number | null;
+  rated?: number;
+  reviews?: number;
 };
 
-export type Drawings = { channels: DrawingChannel[]; items: SvgGalleryItem[] };
+// by_rating：按评分从高到低的通道顺序，没评过的在最后
+export type Drawings = { channels: DrawingChannel[]; items: SvgGalleryItem[]; by_rating?: string[] };
 
 export function weightsText(weights: Record<string, number>): string {
   return Object.entries(weights)

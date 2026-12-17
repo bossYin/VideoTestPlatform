@@ -60,6 +60,16 @@ def test_target_tokens_respects_window():
     assert target_tokens(item("max", cap=50000), model(1_000_000)) == 50000
 
 
+def test_reasoning_budget_fits_window():
+    plain = PROBE.build(item(8000), model(None))
+    assert plain.max_tokens == 2048
+    thinking = SimpleNamespace(upstream_model="m", context_window=None, supports_reasoning=True)
+    assert PROBE.build(item(8000), thinking).max_tokens == 8192
+    # 输入加输出不超过窗口：32k 窗口测 max（25.6k）时只剩 6k 左右
+    small = SimpleNamespace(upstream_model="m", context_window=32000, supports_reasoning=True)
+    assert PROBE.build(item("max"), small).max_tokens == 32000 - 25600 - 1024
+
+
 def test_haystack_is_deterministic_and_places_needle():
     right, wrong = codes_for("long_context/8k-start")
     assert right != wrong

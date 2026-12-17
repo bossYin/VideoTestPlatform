@@ -9,6 +9,7 @@ import pytest
 from app.textbench.adapters.base import ChatResult
 from app.textbench.executor import get_executor
 from app.textbench.probes import get_probe
+from app.textbench.probes.base import REASONING_MAX_TOKENS
 from app.textbench.probes.code import (
     CODE_MAX_TOKENS,
     TYPES,
@@ -91,7 +92,10 @@ def test_build_appends_instruction_and_uses_large_max_tokens():
     request = probe.build(ITEM, FakeModel())
     assert request is not None
     assert request.model == "vendor/chat-model"
-    assert request.max_tokens == CODE_MAX_TOKENS
+    # 思考模型的思考也算在输出上限里，放宽到 32768
+    assert request.max_tokens == REASONING_MAX_TOKENS
+    plain = probe.build(ITEM, FakeModel(supports_reasoning=False))
+    assert plain is not None and plain.max_tokens == CODE_MAX_TOKENS
     content = request.messages[0].content
     assert content.startswith("实现 add(a, b)")
     assert "只返回一个 ```python 代码块" in content

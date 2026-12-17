@@ -24,7 +24,7 @@ from typing import Any
 
 from ..adapters.base import ChatRequest, ChatResult, Message, Tool, ToolCall
 from ..suite import ProbeItem
-from .base import ModelInfo
+from .base import ModelInfo, output_budget
 
 CATEGORY = "tools"
 TYPES = ("single", "choose", "args", "parallel", "multi_turn", "no_tool")
@@ -337,7 +337,7 @@ class ToolsProbe:
             messages=[Message("user", str(data["prompt"]))],
             tools=_tools(item),
             tool_choice="auto",
-            max_tokens=int(data.get("max_tokens") or TOOLS_MAX_TOKENS),
+            max_tokens=output_budget(model, data.get("max_tokens") or TOOLS_MAX_TOKENS),
             temperature=data.get("temperature"),
         )
 

@@ -204,3 +204,27 @@ async def test_draw_tier_writes_no_scores(admin_client, session):
     assert len(drawn["items"][0]["entries"]) == 2
     empty = (await admin_client.get("/api/text/leaderboard/drawings?suite_id=nothing")).json()
     assert empty == {"channels": [], "items": []}
+
+
+def test_reasoning_budget_and_exhausted_error():
+    from dataclasses import dataclass
+
+    from app.textbench.probes.base import REASONING_MAX_TOKENS
+    from app.textbench.probes.svg import DEFAULT_MAX_TOKENS
+
+    @dataclass
+    class Model:
+        upstream_model: str = "m"
+        supports_tools: bool = True
+        supports_reasoning: bool = False
+        context_window: int | None = None
+
+    item = get_suite("default").items["svg"][0]
+    probe = SvgProbe()
+    assert probe.build(item, Model()).max_tokens == DEFAULT_MAX_TOKENS
+    assert probe.build(item, Model(supports_reasoning=True)).max_tokens == REASONING_MAX_TOKENS
+    # 输出上限全用在思考上，正文为空
+    thought = ChatResult(content="", reasoning="想了很久……", finish_reason="length")
+    assert probe.grade(item, thought)[1]["error"] == "reasoning_exhausted"
+    cut = ChatResult(content="<svg><rect", finish_reason="length")
+    assert probe.grade(item, cut)[1]["error"] == "truncated"

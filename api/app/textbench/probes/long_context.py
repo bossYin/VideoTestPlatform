@@ -26,7 +26,7 @@ from typing import Any
 
 from ..adapters.base import ChatRequest, ChatResult, Message
 from ..suite import ProbeItem
-from .base import ModelInfo
+from .base import ModelInfo, output_budget
 
 CATEGORY = "long_context"
 POSITIONS = ("start", "middle", "end")
@@ -41,6 +41,7 @@ FIXED_LIMIT_RATIO = 0.9
 # 没有配置上下文长度的模型只测到这里
 UNKNOWN_WINDOW_LIMIT = 32_000
 LONG_MAX_TOKENS = 2048
+LONG_REASONING_MAX_TOKENS = 8192
 # 长档位的 prompt_tokens / 目标长度，低于最短档位的这个比例就判为截断
 TRUNCATION_RATIO = 0.7
 MARKER = re.compile(r"\[\[VTP_HAYSTACK tokens=(\d+)\]\]")
@@ -167,6 +168,17 @@ def _normalize(text: str) -> str:
     return re.sub(r"[\s\-\u2010-\u2015\u2212_]+", "", (text or "").upper())
 
 
+def _long_budget(item: ProbeItem, model: ModelInfo, tokens: int) -> int:
+    """输入已经占了窗口的大头：思考模型只放宽到 8192，并且输入加输出不超过窗口。"""
+    budget = output_budget(
+        model, item.data.get("max_tokens") or LONG_MAX_TOKENS, LONG_REASONING_MAX_TOKENS
+    )
+    window = model.context_window
+    if window:
+        budget = min(budget, max(LONG_MAX_TOKENS, window - tokens - 1024))
+    return budget
+
+
 class LongContextProbe:
     category = CATEGORY
 
@@ -178,7 +190,7 @@ class LongContextProbe:
         return ChatRequest(
             model=model.upstream_model,
             messages=[Message("user", PROMPT.format(haystack=placeholder))],
-            max_tokens=int(item.data.get("max_tokens") or LONG_MAX_TOKENS),
+            max_tokens=_long_budget(item, model, tokens),
             temperature=item.data.get("temperature"),
         )
 

@@ -15,6 +15,10 @@ from ..adapters.base import ChatRequest, ChatResult, Message, Tool, ToolCall
 from ..suite import ProbeItem
 
 DEFAULT_MAX_TOKENS = 1024
+# 思考模型的思考 token 和正文算在同一个输出上限里，常常先想一两万字。
+# 勾了「支持思考」的模型放宽到这个上限；按实际用量计费，放宽不会多花钱。
+# 不对所有模型放宽：不少接口的输出上限只有 8k 或 16k，超了直接报 400。
+REASONING_MAX_TOKENS = 32768
 
 
 class ModelInfo(Protocol):
@@ -38,6 +42,15 @@ def request_from_json(data: dict[str, Any]) -> ChatRequest:
     tools = [Tool(**t) for t in data.get("tools") or []]
     fields = {k: v for k, v in data.items() if k not in ("messages", "tools")}
     return ChatRequest(messages=messages, tools=tools, **fields)
+
+
+def output_budget(
+    model: ModelInfo, budget: int, reasoning_budget: int = REASONING_MAX_TOKENS
+) -> int:
+    """这道题的输出上限：思考模型至少给 reasoning_budget。"""
+    if getattr(model, "supports_reasoning", False):
+        return max(int(budget), reasoning_budget)
+    return int(budget)
 
 
 def simple_request(item: ProbeItem, model: ModelInfo, **overrides: Any) -> ChatRequest:

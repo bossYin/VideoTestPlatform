@@ -22,7 +22,7 @@ from typing import Any
 
 from ..adapters.base import ChatRequest, ChatResult
 from ..suite import ProbeItem
-from .base import ModelInfo, simple_request
+from .base import ModelInfo, output_budget, simple_request
 
 CATEGORY = "svg"
 # 画图回答较长，思考模型还要先想一阵
@@ -117,7 +117,9 @@ class SvgProbe:
 
     def build(self, item: ProbeItem, model: ModelInfo) -> ChatRequest | None:
         req = simple_request(
-            item, model, max_tokens=item.data.get("max_tokens") or DEFAULT_MAX_TOKENS
+            item,
+            model,
+            max_tokens=output_budget(model, item.data.get("max_tokens") or DEFAULT_MAX_TOKENS),
         )
         if not req.system:
             req.system = SYSTEM
@@ -126,8 +128,14 @@ class SvgProbe:
     def grade(self, item: ProbeItem, result: ChatResult) -> tuple[float | None, dict[str, Any]]:
         raw = extract_svg(result.content)
         if raw is None:
-            # 有开头没结尾，多半是输出到上限被截断
-            error = "truncated" if _SVG_OPEN.search(result.content or "") else "no_svg"
+            if result.finish_reason == "length" and not (result.content or "").strip():
+                # 输出上限全用在思考上，正文一个字没写
+                error = "reasoning_exhausted"
+            elif _SVG_OPEN.search(result.content or ""):
+                # 有开头没结尾，多半是输出到上限被截断
+                error = "truncated"
+            else:
+                error = "no_svg"
             return None, {"valid": False, "error": error}
         cleaned, info = sanitize(raw)
         if cleaned is None:

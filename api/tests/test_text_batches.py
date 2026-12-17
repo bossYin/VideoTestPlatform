@@ -125,9 +125,15 @@ async def test_suites_endpoint(admin_client):
     assert {t["key"] for t in default["tiers"]} == {"quick", "full", "calibrate"}
 
 
-async def test_batch_auto_includes_reference(admin_client):
+async def test_batch_runs_only_selected_channels(admin_client):
     ids = await setup_channels(admin_client)
-    resp = await create(admin_client, [ids["target"]])
+    # 只勾目标通道：不再自动带参照
+    data = (await create(admin_client, [ids["target"]])).json()
+    assert data["channels"] == 1
+    assert data["references"] == 0
+    assert data["job_count"] == 6 + 3
+    # 勾上参照通道：它就是在跑原厂基准
+    resp = await create(admin_client, [ids["target"], ids["ref"]])
     assert resp.status_code == 201, resp.text
     data = resp.json()
     # 两个通道 × (6 道分词题 + 缓存题 3 次)；模型不支持思考，思考题跳过
@@ -139,7 +145,7 @@ async def test_batch_auto_includes_reference(admin_client):
 
 async def test_fingerprint_detects_injected_prompt_and_cache(admin_client, session):
     ids = await setup_channels(admin_client)
-    batch_id = (await create(admin_client, [ids["target"]])).json()["batch_id"]
+    batch_id = (await create(admin_client, [ids["target"], ids["ref"]])).json()["batch_id"]
     router = RelayRouter(
         {
             REF_HOST: FakeTextRelay(responder=make_responder()),
@@ -172,7 +178,7 @@ async def test_fingerprint_detects_injected_prompt_and_cache(admin_client, sessi
 
 async def test_identical_channel_matches_reference(admin_client, session):
     ids = await setup_channels(admin_client)
-    batch_id = (await create(admin_client, [ids["target"]])).json()["batch_id"]
+    batch_id = (await create(admin_client, [ids["target"], ids["ref"]])).json()["batch_id"]
     router = RelayRouter(
         {
             REF_HOST: FakeTextRelay(responder=make_responder()),
@@ -240,17 +246,17 @@ async def test_cancel_stops_pending_jobs(admin_client, session):
 async def test_validation_errors(admin_client):
     ids = await setup_channels(admin_client)
     assert (await create(admin_client, [ids["target"]], tier="nope")).status_code == 422
-    assert (await create(admin_client, [ids["target"]], suite_id="nope")).status_code == 422
+    assert (await create(admin_client, [ids["target"], ids["ref"]], suite_id="nope")).status_code == 422
     assert (await create(admin_client, [99999])).status_code == 422
     await admin_client.patch(f"/api/models/{ids['target']}", json={"enabled": False})
-    resp = await create(admin_client, [ids["target"]])
+    resp = await create(admin_client, [ids["target"], ids["ref"]])
     assert resp.status_code == 422
     assert "已停用" in resp.json()["error"]["message"]
 
 
 async def test_text_batches_are_separate_from_video(admin_client):
     ids = await setup_channels(admin_client)
-    batch_id = (await create(admin_client, [ids["target"]])).json()["batch_id"]
+    batch_id = (await create(admin_client, [ids["target"], ids["ref"]])).json()["batch_id"]
     assert (await admin_client.get("/api/batches")).json()["total"] == 0
     assert (await admin_client.get(f"/api/batches/{batch_id}")).status_code == 404
     listed = (await admin_client.get("/api/text/batches")).json()
@@ -294,7 +300,7 @@ def code_responder(*, correct: bool):
 
 async def test_code_items_are_graded_in_sandbox(admin_client, session):
     ids = await setup_channels(admin_client)
-    resp = await create(admin_client, [ids["target"]], suite_id="default", tier="quick")
+    resp = await create(admin_client, [ids["target"], ids["ref"]], suite_id="default", tier="quick")
     assert resp.status_code == 201, resp.text
     batch_id = resp.json()["batch_id"]
     router = RelayRouter(
@@ -367,7 +373,7 @@ async def test_tool_items_multi_turn(admin_client, session):
     )
     try:
         ids = await setup_channels(admin_client)
-        resp = await create(admin_client, [ids["target"]], suite_id="tools-only")
+        resp = await create(admin_client, [ids["target"], ids["ref"]], suite_id="tools-only")
         assert resp.status_code == 201, resp.text
         assert resp.json()["job_count"] == 2 * 10
         batch_id = resp.json()["batch_id"]

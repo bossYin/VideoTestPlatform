@@ -130,7 +130,7 @@ def drawer(svg: str):
 
 async def test_gallery_in_report(admin_client, session, svg_suite):
     ids = await setup_channels(admin_client)
-    resp = await create(admin_client, [ids["target"]], suite_id=SUITE, tier="full")
+    resp = await create(admin_client, [ids["target"], ids["ref"]], suite_id=SUITE, tier="full")
     assert resp.status_code == 201, resp.text
     batch_id = resp.json()["batch_id"]
     router = RelayRouter(

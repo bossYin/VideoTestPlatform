@@ -42,14 +42,19 @@ async def _text_models(session: AsyncSession) -> list[tuple[ProviderModel, Provi
     return [(m, p) for m, p in rows.all()]
 
 
+def _usable_reference(model: ProviderModel, provider: Provider) -> bool:
+    return bool(
+        model.is_reference
+        and model.enabled
+        and provider.enabled
+        and model.reference_tier in TIER_ORDER
+    )
+
+
 def _pick_reference(
     candidates: list[tuple[ProviderModel, Provider]],
 ) -> tuple[ProviderModel, Provider] | None:
-    usable = [
-        (m, p)
-        for m, p in candidates
-        if m.is_reference and m.enabled and p.enabled and m.reference_tier in TIER_ORDER
-    ]
+    usable = [(m, p) for m, p in candidates if _usable_reference(m, p)]
     if not usable:
         return None
     return min(usable, key=lambda mp: (TIER_ORDER[mp[0].reference_tier or "B"], mp[0].id))
@@ -135,16 +140,10 @@ async def create_text_batch(
         model, provider = pair
         if not (model.enabled and provider.enabled):
             raise _fail(f"{provider.name} / {model.alias} 已停用")
-        channels[model.id] = (model, provider, False)
-
-    # 每个标准模型自动带上参照通道（已选中的也标记为参照）；校准批次只跑选中的通道
-    canonicals = (
-        set() if tier == CALIBRATE_TIER else {canonical_of(m) for m, _, _ in channels.values()}
-    )
-    for canonical in canonicals:
-        reference = _pick_reference([mp for mp in everything if canonical_of(mp[0]) == canonical])
-        if reference is not None:
-            channels[reference[0].id] = (reference[0], reference[1], True)
+        # 只跑勾选的通道，不再自动带参照（docs/11 · 11.10）：比较用库里的原厂基准。
+        # 勾选了参照通道，就是在跑原厂基准；校准批次不分参照
+        is_ref = tier != CALIBRATE_TIER and _usable_reference(model, provider)
+        channels[model.id] = (model, provider, is_ref)
 
     batch = Batch(
         id=new_id("tb"),
@@ -317,24 +316,37 @@ async def batch_report(session: AsyncSession, batch: Batch) -> dict[str, Any]:
             }
         )
 
-    # 同一个标准模型内，目标通道和参照比较
+    # 同一个标准模型内，目标通道和参照比较：本批次带了参照就用它，否则用库里最新的原厂基准
     references = {c["canonical_model"]: c for c in channels if c["is_reference"]}
+    stored = await scores.stored_baselines(
+        session,
+        batch,
+        {c["canonical_model"] for c in channels if c["canonical_model"] not in references},
+    )
     long_items: dict[str, dict[str, Any]] | None = None
     for channel in channels:
         reference = references.get(channel["canonical_model"])
         compare_with = None if reference is None or reference is channel else reference
+        baseline = None if channel["is_reference"] else stored.get(channel["canonical_model"])
         fp_rows = [j for j in channel["_rows"] if j.category == "fingerprint"]
         if fp_rows:
-            channel["fingerprint"] = fingerprint.compare(
-                [_observation(j) for j in fp_rows],
-                None
-                if compare_with is None
-                else [
+            mine = [_observation(j) for j in fp_rows]
+            channel["_fingerprint"] = scores.fingerprint_json(channel["protocol"], mine)
+            if compare_with is not None:
+                theirs = [
                     _observation(j) for j in compare_with["_rows"] if j.category == "fingerprint"
-                ],
+                ]
+                same_protocol = compare_with["protocol"] == channel["protocol"]
+            elif baseline is not None:
+                theirs = baseline["observations"]
+                same_protocol = baseline["protocol"] in (None, channel["protocol"])
+            else:
+                theirs, same_protocol = None, True
+            channel["fingerprint"] = fingerprint.compare(
+                mine,
+                theirs,
                 configured_model=channel["upstream_model"],
-                same_protocol=compare_with is None
-                or compare_with["protocol"] == channel["protocol"],
+                same_protocol=same_protocol,
             )
         for category, summarize in (
             ("code", code_probe.summarize),
@@ -359,14 +371,22 @@ async def batch_report(session: AsyncSession, batch: Batch) -> dict[str, Any]:
             channel["long_context"] = long_probe.summarize(
                 [_long_row(j, long_items) for j in long_rows]
             )
-        channel["compared_with"] = (
-            None
-            if compare_with is None
-            else {
+        if compare_with is not None:
+            channel["compared_with"] = {
                 "label": f"{compare_with['provider_name']} / {compare_with['alias']}",
                 "tier": compare_with["reference_tier"],
+                "source": "batch",
             }
-        )
+        elif baseline is not None:
+            channel["compared_with"] = {
+                "label": baseline["label"],
+                "tier": baseline["tier"],
+                "source": "stored",
+                "batch_id": baseline["batch_id"],
+                "created_at": baseline["created_at"],
+            }
+        else:
+            channel["compared_with"] = None
         channel["usage_check"] = (
             perf.compare_usage(channel["perf"], compare_with["perf"]) if compare_with else None
         )
@@ -377,19 +397,42 @@ async def batch_report(session: AsyncSession, batch: Batch) -> dict[str, Any]:
         channel.pop("_model")
     channels.sort(key=lambda c: (c["canonical_model"], not c["is_reference"], c["provider_name"]))
 
-    # 能力分的置信区间随时可算；排名和配对比较要重抽样，批次结束后才算（进度页每 3 秒轮询一次）
+    # 每个标准模型的基准：本批次的参照，或库里的原厂基准
+    baselines: dict[str, dict[str, Any]] = dict(stored)
+    for canonical, ref in references.items():
+        baselines[canonical] = {
+            "source": "batch",
+            "provider_model_id": ref["provider_model_id"],
+            "label": f"{ref['provider_name']} / {ref['alias']}",
+            "tier": ref["reference_tier"] or "C",
+            "rates": scores.channel_rates(ref),
+        }
+
+    # 能力分的置信区间随时可算；排名、配对比较和真伪结论要重抽样，批次结束后才算（进度页每 3 秒轮询一次）
     scores.add_intervals(channels)
     done = batch.status in scores.FINISHED
     for channel in channels:
-        reference = references.get(channel["canonical_model"])
+        baseline = None if channel["is_reference"] else baselines.get(channel["canonical_model"])
         channel["vs_reference"] = (
-            scores.vs_reference(channel, reference)
-            if done and reference is not None and reference is not channel
+            scores.vs_reference(scores.channel_rates(channel), baseline["rates"])
+            if done and baseline is not None
             else None
         )
     comparison = scores.comparison(channels) if done else None
-    if done and not await scores.has_scores(session, batch.id):
-        await scores.save_scores(session, batch, channels)
+    if done:
+        if await scores.has_scores(session, batch.id):
+            # 结论以批次结束时写入的为准，之后新增的基准不改变旧报告
+            saved = await scores.saved_verdicts(session, batch.id)
+            for channel in channels:
+                channel["verdict"] = saved.get(channel["provider_model_id"])
+        else:
+            await scores.judge(session, batch, channels, baselines)
+            await scores.save_scores(session, batch, channels, baselines)
+    else:
+        for channel in channels:
+            channel["verdict"] = None
+    for channel in channels:
+        channel.pop("_fingerprint", None)
 
     finished = sum(1 for j in jobs if j.status in ("succeeded", "failed", "cancelled"))
     calibration = _calibration(jobs, channels) if batch.tier == CALIBRATE_TIER else None

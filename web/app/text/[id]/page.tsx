@@ -13,9 +13,14 @@ import {
   DIFFICULTY_LABELS,
   fmt,
   LEVEL_LABELS,
+  lengthLabel,
   levelBadge,
   partBadge,
   pct,
+  POSITION_LABELS,
+  TOOL_CHECK_LABELS,
+  TOOL_TYPE_LABELS,
+  tokens,
   TextReport,
   tierLabel,
   TOKENIZER_LABELS,
@@ -237,6 +242,167 @@ function CodeScoreTable({ channels }: { channels: Channel[] }) {
                   ))}
                   <td className="muted" style={{ fontSize: 12 }}>
                     {issues.length ? issues.join("，") : "-"}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+function ToolsScoreTable({ channels }: { channels: Channel[] }) {
+  const withTools = channels.filter((c) => c.tools);
+  if (withTools.length === 0) return null;
+  const types = Object.keys(TOOL_TYPE_LABELS).filter((t) => withTools.some((c) => c.tools!.by_type[t] !== undefined));
+  return (
+    <div className="card flush" style={{ marginBottom: 16 }}>
+      <div style={{ padding: "18px 20px 6px" }}>
+        <h2 className="section-title">工具调用得分</h2>
+        <div className="card-desc" style={{ margin: 0 }}>
+          检查是否调用、工具选得对不对、参数是否符合定义和预期；多轮题会把工具结果回填，再检查最终回答。不支持工具的模型不跑这一类
+        </div>
+      </div>
+      <div className="table-wrap">
+        <table className="list-table">
+          <thead>
+            <tr>
+              <th>通道</th>
+              <th className="num">得分</th>
+              <th className="num">题数</th>
+              {types.map((t) => (
+                <th key={t} className="num">
+                  {TOOL_TYPE_LABELS[t]}
+                </th>
+              ))}
+              <th>主要问题（次数）</th>
+            </tr>
+          </thead>
+          <tbody>
+            {withTools.map((c) => {
+              const tools = c.tools!;
+              const issues = Object.entries(tools.failed_checks)
+                .sort((a, b) => b[1] - a[1])
+                .map(([k, n]) => `${TOOL_CHECK_LABELS[k] || k} ${n}`);
+              return (
+                <tr key={c.provider_model_id}>
+                  <td>{channelName(c)}</td>
+                  <td className="num" style={{ fontSize: 16, fontWeight: 600 }}>
+                    {fmt(tools.score, 1)}
+                  </td>
+                  <td className="num">
+                    {tools.items_graded} / {tools.items_total}
+                  </td>
+                  {types.map((t) => (
+                    <td key={t} className="num" style={rateStyle(tools.by_type[t] / 100)}>
+                      {fmt(tools.by_type[t], 0)}
+                    </td>
+                  ))}
+                  <td className="muted" style={{ fontSize: 12 }}>
+                    {issues.length ? issues.join("，") : "-"}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+function LongContextTable({ channels }: { channels: Channel[] }) {
+  const withLong = channels.filter((c) => c.long_context);
+  if (withLong.length === 0) return null;
+  const order: string[] = [];
+  for (const c of withLong) {
+    for (const g of c.long_context!.lengths) if (!order.includes(g.length)) order.push(g.length);
+  }
+  const rank = (label: string) => (label === "max" ? Infinity : parseInt(label, 10));
+  order.sort((a, b) => rank(a) - rank(b));
+  return (
+    <div className="card flush" style={{ marginBottom: 16 }}>
+      <div style={{ padding: "18px 20px 6px" }}>
+        <h2 className="section-title">长上下文</h2>
+        <div className="card-desc" style={{ margin: 0 }}>
+          在长文本的开头 / 中间 / 结尾埋一条信息让模型找出来，格子里依次是三个位置的找到率。有效长度 =
+          每个位置都能找到的最大档位；上游报告的输入 token 在长档位明显变少时，判为输入被截断
+        </div>
+      </div>
+      <div className="table-wrap">
+        <table className="list-table">
+          <thead>
+            <tr>
+              <th>通道</th>
+              <th className="num">得分</th>
+              <th>有效长度</th>
+              {order.map((label) => (
+                <th key={label}>{lengthLabel(label)}</th>
+              ))}
+              <th>截断</th>
+            </tr>
+          </thead>
+          <tbody>
+            {withLong.map((c) => {
+              const long = c.long_context!;
+              const byLength = new Map(long.lengths.map((g) => [g.length, g]));
+              const cut = long.truncation;
+              return (
+                <tr key={c.provider_model_id}>
+                  <td>{channelName(c)}</td>
+                  <td className="num" style={{ fontSize: 16, fontWeight: 600 }}>
+                    {fmt(long.score, 1)}
+                  </td>
+                  <td>
+                    {long.effective ? `${lengthLabel(long.effective.length)}（${tokens(long.effective.tokens)}）` : "-"}
+                  </td>
+                  {order.map((label) => {
+                    const g = byLength.get(label);
+                    if (!g) {
+                      return (
+                        <td key={label} className="muted">
+                          跳过
+                        </td>
+                      );
+                    }
+                    const errors = Object.entries(g.errors);
+                    return (
+                      <td
+                        key={label}
+                        style={{ fontSize: 12, whiteSpace: "nowrap" }}
+                        title={`目标 ${tokens(g.target_tokens)} token，上游报告输入 ${tokens(g.prompt_tokens)}`}
+                      >
+                        {Object.entries(g.positions).map(([pos, rate], i) => (
+                          <span key={pos} style={rateStyle(rate)} title={POSITION_LABELS[pos]}>
+                            {i ? " / " : ""}
+                            {pct(rate)}
+                          </span>
+                        ))}
+                        <div className="muted">输入 {tokens(g.prompt_tokens)}</div>
+                        {errors.length ? (
+                          <div style={{ color: "var(--danger-text)" }}>
+                            失败 {errors.map(([code, n]) => `${code} ×${n}`).join("，")}
+                          </div>
+                        ) : null}
+                      </td>
+                    );
+                  })}
+                  <td style={{ fontSize: 12 }}>
+                    {cut ? (
+                      <>
+                        <span className="badge badge-bad">输入被截断</span>
+                        <div className="muted" style={{ marginTop: 4 }}>
+                          {lengthLabel(cut.length)} 档应约 {tokens(cut.expected_tokens)}，上游只报{" "}
+                          {tokens(cut.prompt_tokens)}
+                        </div>
+                      </>
+                    ) : long.lengths.some((g) => g.prompt_tokens) ? (
+                      <span className="badge badge-ok">未发现</span>
+                    ) : (
+                      <span className="muted">上游没报用量</span>
+                    )}
                   </td>
                 </tr>
               );
@@ -489,6 +655,8 @@ export default function TextReportPage() {
 
           {report.calibration ? <CalibrationTable calibration={report.calibration} /> : null}
           {report.calibration ? null : <CodeScoreTable channels={report.channels} />}
+          {report.calibration ? null : <ToolsScoreTable channels={report.channels} />}
+          {report.calibration ? null : <LongContextTable channels={report.channels} />}
 
           {report.channels.some((c) => c.fingerprint) ? (
             <div className="card flush" style={{ marginBottom: 16 }}>

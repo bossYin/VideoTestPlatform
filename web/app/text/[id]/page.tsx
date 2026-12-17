@@ -347,9 +347,9 @@ function ComparisonCard({ report }: { report: TextReport }) {
 }
 
 // 用 data: URL 的 <img> 显示 SVG：浏览器不会执行里面的脚本，也不加载外部资源
-function SvgImage(props: React.ImgHTMLAttributes<HTMLImageElement>) {
+function SvgImage({ alt, ...props }: React.ImgHTMLAttributes<HTMLImageElement>) {
   // eslint-disable-next-line @next/next/no-img-element -- data: URL 不需要也不能走 next/image 优化
-  return <img {...props} />;
+  return <img alt={alt ?? ""} {...props} />;
 }
 
 function SvgGallery({ items, channels }: { items: SvgGalleryItem[]; channels: Channel[] }) {

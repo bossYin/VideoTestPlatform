@@ -25,7 +25,18 @@ export type TargetModel = {
   reference_tier: string | null;
   price_input: number;
   price_output: number;
+  // 各题库版本、档位下最新一条成绩的时间
+  scores?: { suite_id: string; suite_version: string; tier: string; created_at: string }[];
 };
+
+// 成绩超过这么多天视为过时（和后端 leaderboard.STALE_DAYS 一致）
+export const STALE_DAYS = 30;
+
+export function daysAgo(iso: string | null | undefined): number | null {
+  if (!iso) return null;
+  const t = Date.parse(iso.endsWith("Z") || /[+-]\d\d:\d\d$/.test(iso) ? iso : iso + "Z");
+  return Number.isNaN(t) ? null : Math.floor((Date.now() - t) / 86400000);
+}
 
 export type TargetGroup = {
   canonical_model: string;

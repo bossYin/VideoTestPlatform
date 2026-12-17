@@ -4,15 +4,39 @@ from __future__ import annotations
 
 import asyncio
 import itertools
+import re
+import shutil
+from pathlib import Path
 
+import pytest
 from sqlalchemy import select
 
+from app.core.config import settings
 from app.models.orm import Batch, TextJob
 from app.textbench.runner import claim_text_one, recover_stale_text, run_text_job
+from app.textbench.suite import BUILTIN_DIR, get_suite
 
 from .fakes_text import API_KEY, FakeTextRelay, RelayRouter, openai_stream
 
+# 指纹相关的用例只用指纹题，避免每个用例都跑一遍代码题沙箱
+FP_SUITE = "fp-only"
 REF_HOST = "ref.test"
+
+
+@pytest.fixture(autouse=True, scope="module")
+def fingerprint_only_suite():
+    root = Path(settings.data_dir) / "suites" / FP_SUITE
+    root.mkdir(parents=True, exist_ok=True)
+    shutil.copy(BUILTIN_DIR / "default" / "fingerprint.yaml", root / "fingerprint.yaml")
+    (root / "suite.yaml").write_text(
+        "name: 仅指纹\ntiers:\n  quick:\n    categories:\n"
+        "      fingerprint: {count: all, samples: 1}\n",
+        encoding="utf-8",
+    )
+    yield
+    shutil.rmtree(root, ignore_errors=True)
+
+
 TARGET_HOST = "target.test"
 
 
@@ -79,7 +103,7 @@ async def run_all(router: RelayRouter, session, max_rounds: int = 200) -> None:
 
 
 async def create(client, model_ids, **overrides):
-    payload = {"name": "指纹测试", "model_ids": model_ids, "suite_id": "default", "tier": "quick"}
+    payload = {"name": "指纹测试", "model_ids": model_ids, "suite_id": FP_SUITE, "tier": "quick"}
     payload.update(overrides)
     return await client.post("/api/text/batches", json=payload)
 
@@ -97,7 +121,7 @@ async def test_suites_endpoint(admin_client):
     suites = (await admin_client.get("/api/text/suites")).json()
     default = next(s for s in suites if s["id"] == "default")
     assert default["builtin"] is True
-    assert {t["key"] for t in default["tiers"]} == {"quick", "full"}
+    assert {t["key"] for t in default["tiers"]} == {"quick", "full", "calibrate"}
 
 
 async def test_batch_auto_includes_reference(admin_client):
@@ -240,3 +264,67 @@ async def test_claim_skips_saturated_and_recover_requeues(admin_client, session)
     assert claim is not None
     assert await claim_text_one(session, "w", {claim.provider_id}) is None
     assert await recover_stale_text() == 1
+
+
+# ---------------- 代码题端到端 ----------------
+
+SOLUTIONS = {
+    item.data["entry"]: item.data["solution"] for item in get_suite("default").items["code"]
+}
+
+
+def code_responder(*, correct: bool):
+    """模拟会写代码的模型：认出题目里的函数名，正确的通道返回参考答案，错误的通道返回空实现。"""
+
+    def respond(body: dict):
+        prompt = prompt_of(body)
+        entry = next((n for n in SOLUTIONS if re.search(rf"(def |class |`){n}\b", prompt)), None)
+        if entry is None:
+            text = "故事"
+        elif correct:
+            text = f"好的：\n```python\n{SOLUTIONS[entry]}```"
+        else:
+            text = f"```python\ndef {entry}(*args, **kwargs):\n    return None\n```"
+        usage = {"prompt_tokens": len(prompt), "completion_tokens": 50}
+        return 200, openai_stream(text, model=body["model"], usage=usage)
+
+    return respond
+
+
+async def test_code_items_are_graded_in_sandbox(admin_client, session):
+    ids = await setup_channels(admin_client)
+    resp = await create(admin_client, [ids["target"]], suite_id="default", tier="quick")
+    assert resp.status_code == 201, resp.text
+    batch_id = resp.json()["batch_id"]
+    router = RelayRouter(
+        {
+            REF_HOST: FakeTextRelay(responder=code_responder(correct=True)),
+            TARGET_HOST: FakeTextRelay(responder=code_responder(correct=False)),
+        }
+    )
+    await run_all(router, session)
+
+    jobs = (
+        await session.scalars(
+            select(TextJob).where(TextJob.batch_id == batch_id, TextJob.category == "code")
+        )
+    ).all()
+    # 快速档：5 道代码题 × 2 次 × 2 个通道
+    assert len(jobs) == 20
+    assert all(j.status == "succeeded" for j in jobs)
+    by_ref = {True: [], False: []}
+    for job in jobs:
+        by_ref[job.is_reference].append(job)
+    assert all(j.score == 1.0 for j in by_ref[True]), [
+        (j.probe_id, j.grade_json) for j in by_ref[True] if j.score != 1.0
+    ]
+    assert all(j.score == 0.0 for j in by_ref[False])
+    sample = by_ref[False][0].grade_json
+    assert sample["extract"] == "block"
+    assert sample["passed"] < sample["total"]
+    assert re.match(r"def \w+\(", by_ref[True][0].grade_json["code"])
+
+    report = (await admin_client.get(f"/api/text/batches/{batch_id}")).json()
+    scores = {c["provider_model_id"]: c["code"]["score"] for c in report["channels"]}
+    assert scores == {ids["ref"]: 100.0, ids["target"]: 0.0}
+    assert report["channels"][0]["code"]["items_graded"] == 5

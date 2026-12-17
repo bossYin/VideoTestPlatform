@@ -37,6 +37,11 @@ class Settings(BaseSettings):
     ref_image_max_mb: int = 10
     ref_video_max_mb: int = 50
 
+    # 代码题沙箱：subprocess（本地开发和 CI）/ off；生产环境的 docker 在部署时实现
+    code_executor: str = "subprocess"
+    code_timeout_s: float = 10
+    code_max_parallel: int = 2
+
     poll_intervals: str = "10,15,20,30"
     max_tasks: int = 16
 

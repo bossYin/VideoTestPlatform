@@ -23,6 +23,9 @@ from ..core.config import settings
 BUILTIN_DIR = Path(__file__).parent / "suites"
 CATEGORIES = ("fingerprint", "code", "tools", "long_context", "svg")
 VERSION_LENGTH = 12
+# 出题校准用的内置档位：全部代码题、每题 5 次（docs/11 · 11.8）
+CALIBRATE_TIER = "calibrate"
+CALIBRATE_SAMPLES = 5
 
 
 class SuiteError(ValueError):
@@ -68,9 +71,20 @@ class Suite:
     def item_count(self) -> dict[str, int]:
         return {category: len(items) for category, items in self.items.items()}
 
+    def all_tiers(self) -> dict[str, Tier]:
+        """题库定义的档位，再加上内置的「校准」档位（题库没有自己定义时）。"""
+        tiers = dict(self.tiers)
+        if CALIBRATE_TIER not in tiers and self.items.get("code"):
+            tiers[CALIBRATE_TIER] = Tier(
+                key=CALIBRATE_TIER,
+                label="校准",
+                categories={"code": CategoryPlan(count=None, samples=CALIBRATE_SAMPLES)},
+            )
+        return tiers
+
     def select(self, tier_key: str) -> list[tuple[ProbeItem, int]]:
-        """按档位选题：返回 (题目, 采样次数)。题目自己写了 samples 时以题目为准。"""
-        tier = self.tiers.get(tier_key)
+        """按档位选题：返回 (题目, 采样次数)。题目自己写了 samples 时以题目为准（校准档除外）。"""
+        tier = self.all_tiers().get(tier_key)
         if tier is None:
             raise SuiteError(f"题库「{self.name}」没有档位 {tier_key}")
         chosen: list[tuple[ProbeItem, int]] = []
@@ -79,9 +93,27 @@ class Suite:
             items = self.items.get(category) or []
             if plan is None or not items:
                 continue
-            picked = items if plan.count is None else items[: plan.count]
-            chosen.extend((item, item.samples or plan.samples) for item in picked)
+            picked = items if plan.count is None else _spread(items, plan.count)
+            if tier_key == CALIBRATE_TIER:
+                chosen.extend((item, plan.samples) for item in picked)
+            else:
+                chosen.extend((item, item.samples or plan.samples) for item in picked)
         return chosen
+
+
+def _spread(items: list[ProbeItem], count: int) -> list[ProbeItem]:
+    """抽一部分题时按题型轮流取，保证快速档也覆盖各种题型；同一题型内保持文件里的顺序。"""
+    groups: dict[Any, list[ProbeItem]] = {}
+    for item in items:
+        groups.setdefault(item.data.get("type"), []).append(item)
+    picked: list[ProbeItem] = []
+    queues = list(groups.values())
+    while len(picked) < count and any(queues):
+        for queue in queues:
+            if queue and len(picked) < count:
+                picked.append(queue.pop(0))
+    order = {id(item): i for i, item in enumerate(items)}
+    return sorted(picked, key=lambda item: order[id(item)])
 
 
 def suite_version(root: Path) -> str:
@@ -150,8 +182,21 @@ def _parse_items(category: str, path: Path, seen: set[str]) -> list[ProbeItem]:
         if probe_id in seen:
             raise SuiteError(f"题目 ID 重复：{probe_id}")
         seen.add(probe_id)
-        items.append(ProbeItem(probe_id=probe_id, category=category, data=dict(raw)))
+        item = ProbeItem(probe_id=probe_id, category=category, data=dict(raw))
+        _validate(item, path)
+        items.append(item)
     return items
+
+
+def _validate(item: ProbeItem, path: Path) -> None:
+    """各类别自己的格式检查；放在加载时做，题库写错了在设置页就能看到原因。"""
+    if item.category == "code":
+        from .probes.code import validate_item
+
+        try:
+            validate_item(item)
+        except ValueError as exc:
+            raise SuiteError(f"{path.name}：{exc}") from exc
 
 
 def load_suite(root: Path, *, builtin: bool = False) -> Suite:
@@ -233,7 +278,7 @@ def list_suites() -> list[dict[str, Any]]:
                         "label": t.label,
                         "calls_per_model": sum(n for _, n in suite.select(t.key)),
                     }
-                    for t in suite.tiers.values()
+                    for t in suite.all_tiers().values()
                 ],
             }
         )

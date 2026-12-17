@@ -1,0 +1,242 @@
+"""代码题探针：代码提取、建请求、沙箱判分、题目格式检查。"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import pytest
+
+from app.textbench.adapters.base import ChatResult
+from app.textbench.executor import get_executor
+from app.textbench.probes import get_probe
+from app.textbench.probes.code import (
+    CODE_MAX_TOKENS,
+    TYPES,
+    CodeProbe,
+    extract_code,
+    self_check,
+    summarize,
+    validate_item,
+)
+from app.textbench.suite import BUILTIN_DIR, ProbeItem, SuiteError, load_suite
+
+
+@dataclass
+class FakeModel:
+    upstream_model: str = "vendor/chat-model"
+    supports_tools: bool = True
+    supports_reasoning: bool = True
+    context_window: int | None = None
+
+
+probe = CodeProbe()
+
+ITEM = ProbeItem(
+    "code/add",
+    "code",
+    {
+        "id": "add",
+        "type": "spec",
+        "difficulty": "easy",
+        "entry": "add",
+        "prompt": "实现 add(a, b)，返回两数之和。",
+        "tests": ["assert add(1, 2) == 3", "assert add(-1, 1) == 0"],
+    },
+)
+
+GOOD = "def add(a, b):\n    return a + b\n"
+BAD = "def add(a, b):\n    return abs(a) + b\n"
+
+
+def answer(text: str, finish: str = "stop") -> ChatResult:
+    return ChatResult(content=text, finish_reason=finish)
+
+
+# ---------------- 代码提取 ----------------
+
+
+def test_extract_last_python_block():
+    text = "先看思路：\n```python\nx = 1\n```\n最终版本：\n```python\n" + GOOD + "```\n说明"
+    assert extract_code(text) == (GOOD.strip("\n"), "block")
+
+
+def test_extract_prefers_python_over_other_languages():
+    text = "```python\n" + GOOD + "```\n运行：\n```bash\npython main.py\n```"
+    code, how = extract_code(text)
+    assert code.startswith("def add") and how == "block"
+
+
+def test_extract_untagged_block():
+    assert extract_code("```\n" + GOOD + "```") == (GOOD.strip("\n"), "block")
+
+
+def test_extract_unclosed_block_when_truncated():
+    code, how = extract_code("```python\ndef add(a, b):\n    return a +")
+    assert how == "unclosed"
+    assert code.startswith("def add")
+
+
+def test_extract_whole_answer_without_fence():
+    assert extract_code(GOOD) == (GOOD.strip(), "whole")
+
+
+def test_extract_empty():
+    assert extract_code("  \n") == ("", "none")
+
+
+# ---------------- 建请求与判分 ----------------
+
+
+def test_build_appends_instruction_and_uses_large_max_tokens():
+    request = probe.build(ITEM, FakeModel())
+    assert request is not None
+    assert request.model == "vendor/chat-model"
+    assert request.max_tokens == CODE_MAX_TOKENS
+    content = request.messages[0].content
+    assert content.startswith("实现 add(a, b)")
+    assert "只返回一个 ```python 代码块" in content
+    assert request.temperature is None  # 用模型默认温度，和平时调用一致
+
+
+def test_registered_in_probes():
+    assert isinstance(get_probe("code"), CodeProbe)
+
+
+def test_grade_correct_answer():
+    score, grade = probe.grade(ITEM, answer(f"```python\n{GOOD}```"))
+    assert score == 1.0
+    assert grade["status"] == "ok"
+    assert (grade["passed"], grade["total"]) == (2, 2)
+    assert grade["type"] == "spec" and grade["difficulty"] == "easy"
+    assert grade["code"].startswith("def add")
+
+
+def test_grade_wrong_answer_records_failures():
+    score, grade = probe.grade(ITEM, answer(f"```python\n{BAD}```"))
+    assert score == 0.0
+    assert grade["passed"] == 1
+    assert grade["failures"][0]["index"] == 1
+
+
+def test_grade_no_code():
+    score, grade = probe.grade(ITEM, answer(""))
+    assert score == 0.0
+    assert grade["status"] == "no_code"
+
+
+def test_grade_marks_truncated_answers():
+    score, grade = probe.grade(ITEM, answer("```python\ndef add(a, b):\n    return (a +", "length"))
+    assert score == 0.0
+    assert grade["truncated"] is True
+    assert grade["extract"] == "unclosed"
+
+
+async def test_grade_async_matches_sync():
+    score, grade = await probe.grade_async(ITEM, answer(f"```python\n{GOOD}```"))
+    assert score == 1.0 and grade["passed"] == 2
+
+
+async def test_grade_async_no_code():
+    score, grade = await probe.grade_async(ITEM, answer(""))
+    assert score == 0.0 and grade["status"] == "no_code"
+
+
+# ---------------- 题目格式 ----------------
+
+
+@pytest.mark.parametrize(
+    "data, message",
+    [
+        ({"id": "x", "tests": ["assert 1"]}, "缺少 prompt"),
+        ({"id": "x", "prompt": "p"}, "tests"),
+        ({"id": "x", "prompt": "p", "tests": []}, "tests"),
+        ({"id": "x", "prompt": "p", "tests": [1]}, "tests"),
+        ({"id": "x", "prompt": "p", "tests": ["a"], "type": "quiz"}, "type"),
+        ({"id": "x", "prompt": "p", "tests": ["a"], "difficulty": "x"}, "difficulty"),
+    ],
+)
+def test_validate_item_rejects_bad_items(data, message):
+    with pytest.raises(ValueError, match=message):
+        validate_item(ProbeItem("code/x", "code", data))
+
+
+def test_suite_loader_reports_bad_code_item(tmp_path):
+    (tmp_path / "suite.yaml").write_text(
+        "tiers:\n  quick:\n    categories:\n      code: {count: all, samples: 1}\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "code").mkdir()
+    (tmp_path / "code" / "a.yaml").write_text(
+        "items:\n  - id: a\n    prompt: p\n", encoding="utf-8"
+    )
+    with pytest.raises(SuiteError, match="a.yaml"):
+        load_suite(tmp_path)
+
+
+# ---------------- 默认题库自检 ----------------
+
+DEFAULT = load_suite(BUILTIN_DIR / "default", builtin=True)
+CODE_ITEMS = DEFAULT.items.get("code", [])
+
+
+def test_default_suite_has_code_items_of_every_type():
+    assert len(CODE_ITEMS) >= 10
+    assert {i.data["type"] for i in CODE_ITEMS} == set(TYPES)
+    assert {i.data["difficulty"] for i in CODE_ITEMS} == {"easy", "medium", "hard"}
+
+
+@pytest.mark.parametrize("item", CODE_ITEMS, ids=lambda i: i.probe_id)
+def test_default_code_solution_passes_hidden_tests(item):
+    result = self_check(item)
+    assert result is not None, "默认题库的每道代码题都要有参考答案"
+    assert result.all_passed, (result.failures, result.error)
+
+
+@pytest.mark.parametrize("item", CODE_ITEMS, ids=lambda i: i.probe_id)
+def test_default_code_tests_reject_empty_solution(item):
+    """隐藏测试不能被一个什么都不做的实现蒙混过去。"""
+    entry = item.data.get("entry")
+    stub = f"def {entry}(*args, **kwargs):\n    return None\n" if entry else "pass\n"
+    result = get_executor().run(stub, list(item.data["tests"]), setup=item.data.get("setup") or "")
+    assert not result.all_passed
+
+
+def test_self_check_without_solution():
+    assert self_check(ProbeItem("code/x", "code", {"prompt": "p", "tests": ["pass"]})) is None
+
+
+def test_quick_and_full_tiers_include_code():
+    quick = [(i, n) for i, n in DEFAULT.select("quick") if i.category == "code"]
+    full = [(i, n) for i, n in DEFAULT.select("full") if i.category == "code"]
+    assert len(quick) == 5 and all(n == 2 for _, n in quick)
+    # 快速档按题型轮流抽，5 道题覆盖全部 5 种题型
+    assert {i.data["type"] for i, _ in quick} == set(TYPES)
+    assert len(full) == len(CODE_ITEMS) and all(n == 4 for _, n in full)
+
+
+# ---------------- 报告汇总 ----------------
+
+
+def test_summarize_scores_by_item_type_and_difficulty():
+    spec = {"type": "spec", "difficulty": "easy", "status": "ok"}
+    algo = {"type": "algo", "difficulty": "hard", "status": "ok"}
+    rows = [
+        ("code/a", 1.0, spec),
+        ("code/a", 0.0, {**spec, "status": "timeout"}),
+        ("code/b", 1.0, algo),
+        ("code/b", 1.0, {**algo, "truncated": True}),
+        ("code/c", None, None),
+    ]
+    summary = summarize(rows)
+    assert summary["score"] == 75.0  # (0.5 + 1.0) / 2
+    assert summary["items_graded"] == 2 and summary["items_total"] == 3
+    assert summary["by_type"] == {"spec": 50.0, "algo": 100.0}
+    assert summary["by_difficulty"] == {"easy": 50.0, "hard": 100.0}
+    assert summary["statuses"]["timeout"] == 1 and summary["statuses"]["ok"] == 3
+    assert summary["truncated"] == 1
+    c = next(i for i in summary["items"] if i["probe_id"] == "code/c")
+    assert c["rate"] is None and c["samples"] == 0
+
+
+def test_summarize_empty():
+    assert summarize([])["score"] is None

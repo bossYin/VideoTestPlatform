@@ -1,0 +1,122 @@
+# 规格题：题面写明多条细则，隐藏测试逐条检查。solution 是参考答案，只用于自检，不会发给模型。
+items:
+  - id: slugify
+    type: spec
+    difficulty: easy
+    entry: slugify
+    prompt: |
+      实现 `slugify(title: str) -> str`，把文章标题转成 URL 片段：
+      1. 英文字母一律转小写；
+      2. 只保留 ASCII 字母和数字，其余字符（空格、标点、中文等）都视为分隔符；
+      3. 连续的分隔符合并成一个 `-`；
+      4. 结果首尾不能有 `-`；
+      5. 结果为空时返回 `"untitled"`。
+    tests:
+      - assert slugify("Hello, World!") == "hello-world"
+      - assert slugify("  Python 3.13 -- Release Notes  ") == "python-3-13-release-notes"
+      - assert slugify("中文标题") == "untitled"
+      - assert slugify("") == "untitled"
+      - assert slugify("A__B") == "a-b"
+      - assert slugify("v2中文Beta") == "v2-beta"
+    solution: |
+      import re
+
+      def slugify(title: str) -> str:
+          s = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")
+          return s or "untitled"
+
+  - id: parse-duration
+    type: spec
+    difficulty: medium
+    entry: parse_duration
+    prompt: |
+      实现 `parse_duration(s: str) -> int`，把 `"1h30m"` 这样的时长字符串转成秒数：
+      1. 单位只有 `h`、`m`、`s`，出现顺序必须是 h → m → s，可以省略其中任意几个，但至少要有一个；
+      2. 每个单位最多出现一次；
+      3. 每个数字是十进制非负整数，不能有前导零（单独一个 `0` 可以）；
+      4. 不允许空格、正负号和其他字符；
+      5. 不合法时抛出 `ValueError`。
+      例：`"1h30m"` → 5400，`"45s"` → 45，`"0m"` → 0。
+    tests:
+      - assert parse_duration("1h30m") == 5400
+      - assert parse_duration("45s") == 45
+      - assert parse_duration("2h5s") == 7205
+      - assert parse_duration("0m") == 0
+      - assert parse_duration("100m") == 6000
+      - |
+        for bad in ["", "1m1h", "1h1h", "01m", "1 h", "-5s", "+5s", "5", "1d", "h", "1h30", "1m 2s"]:
+            with raises(ValueError):
+                parse_duration(bad)
+    solution: |
+      import re
+
+      _PATTERN = re.compile(r"(?:(0|[1-9]\d*)h)?(?:(0|[1-9]\d*)m)?(?:(0|[1-9]\d*)s)?")
+
+      def parse_duration(s: str) -> int:
+          m = _PATTERN.fullmatch(s)
+          if not s or m is None or not any(m.groups()):
+              raise ValueError(s)
+          h, mi, sec = (int(g) if g else 0 for g in m.groups())
+          return h * 3600 + mi * 60 + sec
+
+  - id: compare-versions
+    type: spec
+    difficulty: hard
+    entry: compare_versions
+    prompt: |
+      实现 `compare_versions(a: str, b: str) -> int`，按下面的规则比较两个版本号，a < b 返回 -1，相等返回 0，a > b 返回 1：
+      1. 版本号格式为 `主.次.修订`，可选再跟 `-预发布标识`，例如 `1.2.3`、`1.2.3-rc.1`；三段都是不带前导零的非负整数；
+      2. 先依次比较主、次、修订号（按数值）；
+      3. 三段相同时，带预发布标识的版本 **小于** 不带的，即 `1.0.0-alpha < 1.0.0`；
+      4. 都带预发布标识时，按 `.` 拆成若干段逐段比较：两段都是纯数字时按数值比，否则按 ASCII 字符串比；纯数字段 **小于** 非纯数字段；前面各段都相同时，段数少的更小；
+      5. 构建元数据 `+xxx` 出现在末尾时忽略，不参与比较；
+      6. 格式不合法时抛出 `ValueError`。
+    tests:
+      - assert compare_versions("1.2.3", "1.2.3") == 0
+      - assert compare_versions("1.10.0", "1.9.9") == 1
+      - assert compare_versions("1.0.0-alpha", "1.0.0") == -1
+      - assert compare_versions("1.0.0-alpha.1", "1.0.0-alpha") == 1
+      - assert compare_versions("1.0.0-alpha.2", "1.0.0-alpha.10") == -1
+      - assert compare_versions("1.0.0-1", "1.0.0-alpha") == -1
+      - assert compare_versions("1.0.0-beta", "1.0.0-alpha.beta") == 1
+      - assert compare_versions("1.0.0+build.5", "1.0.0+build.9") == 0
+      - assert compare_versions("2.0.0-rc.1+x", "2.0.0-rc.1") == 0
+      - |
+        for bad in ["1.0", "1.0.0.0", "01.0.0", "1.0.0-", "a.b.c", "", "1.0.0-alpha..1"]:
+            with raises(ValueError):
+                compare_versions(bad, "1.0.0")
+    solution: |
+      import re
+
+      _VERSION = re.compile(r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z.-]+)?")
+
+      def _parse(v):
+          m = _VERSION.fullmatch(v)
+          if m is None:
+              raise ValueError(v)
+          core = tuple(int(x) for x in m.group(1, 2, 3))
+          pre = m.group(4)
+          return core, (pre.split(".") if pre else None)
+
+      def _cmp(x, y):
+          return (x > y) - (x < y)
+
+      def _cmp_ident(x, y):
+          xd, yd = x.isdigit(), y.isdigit()
+          if xd and yd:
+              return _cmp(int(x), int(y))
+          if xd != yd:
+              return -1 if xd else 1
+          return _cmp(x, y)
+
+      def compare_versions(a: str, b: str) -> int:
+          (ca, pa), (cb, pb) = _parse(a), _parse(b)
+          if ca != cb:
+              return _cmp(ca, cb)
+          if pa is None or pb is None:
+              return _cmp(pa is None, pb is None)
+          for x, y in zip(pa, pb):
+              r = _cmp_ident(x, y)
+              if r:
+                  return r
+          return _cmp(len(pa), len(pb))

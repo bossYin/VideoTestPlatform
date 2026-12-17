@@ -12,10 +12,11 @@ from ..adapters.registry import protocol_info
 from ..core.errors import AppError
 from ..core.security import new_id
 from ..models.orm import Batch, Provider, ProviderModel, TextJob, User
-from . import perf
+from . import calibrate, perf
+from .probes import code as code_probe
 from .probes import fingerprint, get_probe
 from .probes.base import request_to_json
-from .suite import SuiteError, get_suite
+from .suite import CALIBRATE_TIER, SuiteError, get_suite
 
 TIER_ORDER = {"A": 0, "B": 1}
 
@@ -90,12 +91,16 @@ async def list_targets(session: AsyncSession) -> list[dict[str, Any]]:
     return result
 
 
+# 费用预估里每次调用最多按这么多输出 token 算：代码题的 max_tokens 留了很大余量，按一半估会偏高很多
+ESTIMATE_MAX_OUTPUT = 2000
+
+
 def _estimate_tokens(request: dict[str, Any]) -> tuple[int, int]:
-    """粗略估算：输入按字符数，输出按 max_tokens 的一半。只用于费用预估。"""
+    """粗略估算：输入按字符数，输出按 max_tokens 的一半（不超过 ESTIMATE_MAX_OUTPUT）。只用于费用预估。"""
     text = request.get("system", "") + "".join(
         str(m.get("content") or "") for m in request.get("messages") or []
     )
-    return len(text), int(request.get("max_tokens") or 0) // 2
+    return len(text), min(int(request.get("max_tokens") or 0) // 2, ESTIMATE_MAX_OUTPUT)
 
 
 async def create_text_batch(
@@ -129,8 +134,11 @@ async def create_text_batch(
             raise _fail(f"{provider.name} / {model.alias} 已停用")
         channels[model.id] = (model, provider, False)
 
-    # 每个标准模型自动带上参照通道（已选中的也标记为参照）
-    for canonical in {canonical_of(m) for m, _, _ in channels.values()}:
+    # 每个标准模型自动带上参照通道（已选中的也标记为参照）；校准批次只跑选中的通道
+    canonicals = (
+        set() if tier == CALIBRATE_TIER else {canonical_of(m) for m, _, _ in channels.values()}
+    )
+    for canonical in canonicals:
         reference = _pick_reference([mp for mp in everything if canonical_of(mp[0]) == canonical])
         if reference is not None:
             channels[reference[0].id] = (reference[0], reference[1], True)
@@ -280,6 +288,14 @@ async def batch_report(session: AsyncSession, batch: Batch) -> dict[str, Any]:
                 same_protocol=compare_with is None
                 or compare_with["protocol"] == channel["protocol"],
             )
+        code_rows = [j for j in channel["_rows"] if j.category == "code"]
+        if code_rows:
+            channel["code"] = code_probe.summarize(
+                [
+                    (j.probe_id, j.score if j.status == "succeeded" else None, j.grade_json)
+                    for j in code_rows
+                ]
+            )
         channel["compared_with"] = (
             None
             if compare_with is None
@@ -298,6 +314,7 @@ async def batch_report(session: AsyncSession, batch: Batch) -> dict[str, Any]:
     channels.sort(key=lambda c: (c["canonical_model"], not c["is_reference"], c["provider_name"]))
 
     finished = sum(1 for j in jobs if j.status in ("succeeded", "failed", "cancelled"))
+    calibration = _calibration(jobs, channels) if batch.tier == CALIBRATE_TIER else None
     return {
         "id": batch.id,
         "name": batch.name,
@@ -310,4 +327,35 @@ async def batch_report(session: AsyncSession, batch: Batch) -> dict[str, Any]:
         "finished_jobs": finished,
         "estimated_cost": (batch.stats_json or {}).get("estimated_cost"),
         "channels": channels,
+        "calibration": calibration,
     }
+
+
+def _calibration(jobs: list[TextJob], channels: list[dict[str, Any]]) -> dict[str, Any]:
+    code_jobs = [j for j in jobs if j.category == "code"]
+    meta: dict[str, dict[str, Any]] = {}
+    for job in code_jobs:
+        entry = meta.setdefault(job.probe_id, {})
+        grade = job.grade_json or {}
+        for key in ("type", "difficulty"):
+            if grade.get(key) and not entry.get(key):
+                entry[key] = grade[key]
+    samples = [
+        calibrate.Sample(
+            probe_id=j.probe_id,
+            channel=str(j.provider_model_id),
+            score=j.score if j.status == "succeeded" else None,
+        )
+        for j in code_jobs
+    ]
+    return calibrate.analyze(
+        samples,
+        [
+            {
+                "key": str(c["provider_model_id"]),
+                "label": f"{c['provider_name']} / {c['alias']}",
+            }
+            for c in channels
+        ],
+        meta,
+    )

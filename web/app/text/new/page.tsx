@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { api, ApiError } from "../../../lib/api";
-import { CATEGORY_LABELS, Suite, TargetGroup } from "../../../lib/text";
+import { CALIBRATE_TIER, CATEGORY_LABELS, Suite, TargetGroup } from "../../../lib/text";
 import { IconArrowLeft, IconSettings } from "../../../components/icons";
 
 export default function NewTextBatchPage() {
@@ -38,16 +38,19 @@ export default function NewTextBatchPage() {
   const suite = suites.find((s) => s.id === suiteId && !s.error);
   const tierInfo = suite?.tiers?.find((t) => t.key === tier);
 
-  // 选中的模型加上会被自动带上的参照通道，用于估算调用次数
+  const calibrating = tier === CALIBRATE_TIER;
+
+  // 选中的模型加上会被自动带上的参照通道，用于估算调用次数；校准批次不带参照
   const channelCount = useMemo(() => {
     const ids = new Set(selected);
+    if (calibrating) return ids.size;
     for (const group of groups) {
       if (group.reference && group.models.some((m) => selected.includes(m.id))) {
         ids.add(group.reference.provider_model_id);
       }
     }
     return ids.size;
-  }, [groups, selected]);
+  }, [groups, selected, calibrating]);
 
   function toggle(id: number) {
     setSelected((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
@@ -59,7 +62,12 @@ export default function NewTextBatchPage() {
     try {
       const data = await api<{ batch_id: string }>("/api/text/batches", {
         method: "POST",
-        body: JSON.stringify({ name, model_ids: selected, suite_id: suiteId, tier }),
+        body: JSON.stringify({
+          name,
+          model_ids: selected,
+          suite_id: suiteId,
+          tier,
+        }),
       });
       router.push("/text/" + data.batch_id);
     } catch (err) {
@@ -137,7 +145,11 @@ export default function NewTextBatchPage() {
                       </span>
                     ))}
                   </div>
-                  <div className="hint">快速档用于日常巡检，完整档用于新接入的通道</div>
+                  <div className="hint">
+                    {calibrating
+                      ? "校准：只跑代码题，每题 5 次，不自动带参照。选 3 到 5 个强弱不同的通道，用来按区分度筛题"
+                      : "快速档用于日常巡检，完整档用于新接入的通道"}
+                  </div>
                 </div>
                 <div className="field full">
                   <label htmlFor="name">名称（可选）</label>
@@ -206,14 +218,12 @@ export default function NewTextBatchPage() {
           <div>
             <div className="card estimate">
               <h2 className="section-title">预估</h2>
-              <div className="muted">通道（含参照）</div>
+              <div className="muted">{calibrating ? "通道" : "通道（含参照）"}</div>
               <div className="stat-value">{channelCount}</div>
               <div className="muted" style={{ marginTop: 12 }}>
                 每个通道约 {tierInfo?.calls_per_model ?? "-"} 次调用
               </div>
-              <div className="hint">
-                不支持思考的模型会跳过思考题，实际调用会略少；精确费用在建批次后显示。
-              </div>
+              <div className="hint">不支持思考的模型会跳过思考题，实际调用会略少；精确费用在建批次后显示。</div>
               <button
                 className="btn btn-primary"
                 style={{ width: "100%", marginTop: 16 }}

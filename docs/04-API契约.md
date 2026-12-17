@@ -285,6 +285,8 @@ data: {}
 ```
 同一标准模型下的参照通道（A 优先于 B）自动加入；不支持思考的模型跳过思考题。
 
+`tier` 可选题库定义的档位，以及内置的 `calibrate`（校准：全部代码题、每题 5 次）。校准批次只跑选中的通道，不自动带参照，`references` 为 0。
+
 ### GET /api/text/batches
 分页列出代码生成批次，字段同视频批次列表，另有 `suite_id`、`tier`。视频的 `/api/batches` 不再返回代码生成批次。
 
@@ -307,6 +309,30 @@ data: {}
 }
 ```
 `fingerprint.level`：`ok` 正常 / `info` 提示 / `warn` 可疑 / `bad` 异常。
+
+有代码题时，每个通道多一个 `code` 字段：
+```json
+"code": {
+  "score": 80.0, "items_graded": 5, "items_total": 5, "samples": 10,
+  "by_type": {"bugfix": 75.0, "algo": 75.0, "modify": 100.0},
+  "by_difficulty": {"medium": 100.0, "hard": 50.0},
+  "statuses": {"ok": 10, "error": 0, "timeout": 0, "crash": 0, "no_code": 0}, "truncated": 0,
+  "items": [{"probe_id": "code/lru-cache", "type": "bugfix", "difficulty": "hard", "samples": 2, "rate": 0.5}]
+}
+```
+`score` 是各题通过率的平均（0 到 100）；调用失败的不计入。
+
+校准批次的报告多一个 `calibration` 字段（其他批次为 `null`）：
+```json
+"calibration": {
+  "thresholds": {"easy": 0.9, "hard": 0.1, "min_spread": 0.3},
+  "channels": [{"key": "7", "label": "某中转 / 某模型", "mean": 0.86}],
+  "items": [{"probe_id": "code/merge-intervals", "type": "algo", "difficulty": "medium",
+             "rates": {"7": 1.0, "8": 0.0}, "mean": 0.5, "spread": 1.0, "stdev": 0.5, "verdict": "keep"}],
+  "counts": {"keep": 9, "low_spread": 0, "too_easy": 1, "too_hard": 0, "insufficient": 0}
+}
+```
+`verdict`：`keep` 保留 / `low_spread` 区分度低 / `too_easy` 太简单 / `too_hard` 太难 / `insufficient` 数据不足。
 
 ### POST /api/text/batches/{id}/cancel
 还没发出的调用不再发送，正在进行的会跑完。

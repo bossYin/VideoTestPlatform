@@ -181,3 +181,11 @@ export const IconStop = (p: IconProps) => (
     <rect x="6" y="6" width="12" height="12" rx="2" />
   </svg>
 );
+
+export const IconTrophy = (p: IconProps) => (
+  <svg {...base(p)}>
+    <path d="M8 4h8v5a4 4 0 0 1-8 0z" />
+    <path d="M16 6h3a2 2 0 0 1-2 4h-1M8 6H5a2 2 0 0 0 2 4h1" />
+    <path d="M12 13v4M8.5 20h7M10 17h4" />
+  </svg>
+);

@@ -258,7 +258,16 @@ export type Channel = {
   long_context?: LongContextSummary;
   // 和同一标准模型的参照（原厂）逐类配对比较；批次结束后才有
   vs_reference?: Record<string, Paired> | null;
-  compared_with: { label: string; tier: string | null } | null;
+  // 真伪结论：批次结束后才有；参照自身、无从比较的为 null
+  verdict?: Verdict | null;
+  compared_with: {
+    label: string;
+    tier: string | null;
+    // batch：本批次带的参照；stored：库里的原厂基准
+    source?: "batch" | "stored";
+    batch_id?: string;
+    created_at?: string | null;
+  } | null;
   usage_check: (Part & { ratio: number | null }) | null;
 };
 
@@ -429,3 +438,79 @@ export function fmt(value: number | null | undefined, digits = 0, unit = ""): st
   if (value === null || value === undefined) return "-";
   return value.toFixed(digits) + unit;
 }
+
+// ---------------- 真伪结论与榜单 ----------------
+
+export type Verdict = {
+  verdict: "replaced" | "truncated" | "degraded" | "suspicious" | "unknown" | "consistent";
+  label: string;
+  level: "A" | "B" | "C" | "D";
+  baseline: string;
+  categories: Record<string, Paired & { status: "ok" | "lower" | "insufficient" }>;
+  evidence: string[];
+};
+
+export const VERDICT_STYLE: Record<string, { badge: string; icon: string }> = {
+  replaced: { badge: "badge-bad", icon: "🔴" },
+  truncated: { badge: "badge-bad", icon: "🔴" },
+  degraded: { badge: "badge-bad", icon: "🔴" },
+  suspicious: { badge: "badge-warn", icon: "🟡" },
+  unknown: { badge: "badge-pending", icon: "⚪" },
+  consistent: { badge: "badge-ok", icon: "🟢" },
+};
+
+export type BoardCategory = {
+  score: number | null;
+  ci: [number, number] | null;
+  items: number;
+  effective?: { length: string; tokens: number } | null;
+  truncation?: Record<string, unknown> | null;
+} | null;
+
+export type BoardRow = {
+  key: string;
+  score_id: string;
+  batch_id: string;
+  provider_model_id: number;
+  provider_id: number;
+  provider_name: string;
+  alias: string;
+  canonical_model: string;
+  protocol_label: string;
+  is_reference: boolean;
+  reference_tier: string | null;
+  categories: Record<string, BoardCategory>;
+  perf: {
+    ttft_p50_ms?: number | null;
+    speed_p50_tps?: number | null;
+    error_rate?: number | null;
+    cost?: number | null;
+    cost_per_item?: number | null;
+  };
+  verdict: Verdict["verdict"] | null;
+  verdict_label: string | null;
+  verdict_level: string | null;
+  verdict_evidence: string[];
+  vs_reference: Record<string, Paired> | null;
+  created_at: string | null;
+  stale: boolean;
+  runs: number;
+};
+
+export type Board = {
+  suite_id: string;
+  version: string | null;
+  tier: string;
+  versions: { version: string; scores: number; channels: number; latest: string | null }[];
+  rows: BoardRow[];
+  rankings: Record<string, RankRow[]>;
+};
+
+export type HistoryRow = {
+  score_id: string;
+  batch_id: string;
+  created_at: string | null;
+  categories: Record<string, BoardCategory>;
+  verdict: string | null;
+  verdict_label: string | null;
+};

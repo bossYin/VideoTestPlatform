@@ -16,12 +16,16 @@ import {
   SCORE_CATEGORIES,
   Suite,
   VERDICT_STYLE,
+  Drawings,
+  weightsText,
 } from "../../lib/text";
+import { OriginalsCard } from "./originals";
 import { IconPlus, IconTrophy } from "../../components/icons";
 
-type SortKey = "code" | "tools" | "long_context" | "ttft" | "speed" | "cost";
+type SortKey = "overall" | "code" | "tools" | "long_context" | "ttft" | "speed" | "cost";
 
 const SORTS: { key: SortKey; label: string }[] = [
+  { key: "overall", label: "综合" },
   { key: "code", label: "代码" },
   { key: "tools", label: "工具调用" },
   { key: "long_context", label: "长上下文" },
@@ -34,6 +38,7 @@ function sortValue(row: BoardRow, key: SortKey): number | null {
   if (key === "ttft") return row.perf.ttft_p50_ms ?? null;
   if (key === "speed") return row.perf.speed_p50_tps ?? null;
   if (key === "cost") return row.perf.cost_per_item ?? null;
+  if (key === "overall") return row.composite.score;
   return row.categories[key]?.score ?? null;
 }
 
@@ -59,7 +64,7 @@ function Diff({ p }: { p: Paired | null | undefined }) {
   );
 }
 
-function Score({ c }: { c: BoardRow["categories"][string] }) {
+function Score({ c }: { c: { score: number | null; ci: [number, number] | null } | null | undefined }) {
   if (!c || c.score === null) return <span className="muted">-</span>;
   return (
     <>
@@ -88,7 +93,8 @@ export default function LeaderboardPage() {
   const [board, setBoard] = useState<Board | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
-  const [sort, setSort] = useState<SortKey>("code");
+  const [sort, setSort] = useState<SortKey>("overall");
+  const [drawings, setDrawings] = useState<Drawings | null>(null);
   const [modelFilter, setModelFilter] = useState("");
   const [providerFilter, setProviderFilter] = useState("");
   const [picked, setPicked] = useState<string[]>([]);
@@ -129,6 +135,13 @@ export default function LeaderboardPage() {
     setExpanded(null);
   }, [suiteId, version, tier, handle]);
 
+  useEffect(() => {
+    setDrawings(null);
+    api<Drawings>(`/api/text/leaderboard/drawings?suite_id=${encodeURIComponent(suiteId)}`)
+      .then(setDrawings)
+      .catch(handle);
+  }, [suiteId, handle]);
+
   // 勾选两条成绩时做配对比较
   useEffect(() => {
     setCompare(null);
@@ -148,7 +161,7 @@ export default function LeaderboardPage() {
     return [...seen.entries()].sort((a, b) => a[1].localeCompare(b[1]));
   }, [rows]);
 
-  const scoreSort = (SCORE_CATEGORIES as readonly string[]).includes(sort);
+  const scoreSort = sort === "overall" || (SCORE_CATEGORIES as readonly string[]).includes(sort);
   const tierOf = useMemo(() => {
     const map = new Map<string, number | null>();
     if (scoreSort) (board?.rankings[sort] || []).forEach((r) => map.set(r.key, r.tier));
@@ -195,7 +208,7 @@ export default function LeaderboardPage() {
     setPicked((prev) => (prev.includes(scoreId) ? prev.filter((x) => x !== scoreId) : [...prev, scoreId].slice(-2)));
   }
 
-  const COLS = 12;
+  const COLS = 13;
   let lastTier: number | null | undefined = undefined;
 
   return (
@@ -310,6 +323,8 @@ export default function LeaderboardPage() {
         ) : null}
       </div>
 
+      <OriginalsCard board={board} drawings={drawings} />
+
       {picked.length === 2 ? (
         <div className="card" style={{ marginBottom: 16 }}>
           <h2 className="section-title">两两比较</h2>
@@ -355,13 +370,16 @@ export default function LeaderboardPage() {
                 <tr>
                   <th style={{ width: 32 }} title="勾选两条成绩做比较" />
                   <th>通道</th>
+                  <th className="num" title={board?.weights ? weightsText(board.weights) : undefined}>
+                    综合
+                  </th>
                   <th className="num">代码</th>
                   <th className="num">工具调用</th>
                   <th className="num">长上下文</th>
                   <th className="num">首字延迟</th>
                   <th className="num">速度</th>
                   <th className="num">每题成本</th>
-                  <th>与原厂（代码）</th>
+                  <th>与原厂（综合）</th>
                   <th>真伪</th>
                   <th>测评时间</th>
                   <th />
@@ -407,6 +425,15 @@ export default function LeaderboardPage() {
                           </div>
                         </td>
                         <td className="num">
+                          {row.composite.score !== null ? (
+                            <Score c={row.composite} />
+                          ) : (
+                            <span className="muted" title="缺少这些类别的成绩，不算综合分">
+                              缺{row.composite.missing.map((c) => CATEGORY_LABELS[c] || c).join("、")}
+                            </span>
+                          )}
+                        </td>
+                        <td className="num">
                           <Score c={row.categories.code} />
                         </td>
                         <td className="num">
@@ -427,7 +454,7 @@ export default function LeaderboardPage() {
                           {row.is_reference ? (
                             <span className="muted">基准本身</span>
                           ) : (
-                            <Diff p={row.vs_reference?.code} />
+                            <Diff p={row.vs_reference?.overall ?? row.vs_reference?.code} />
                           )}
                         </td>
                         <td>
@@ -517,7 +544,8 @@ export default function LeaderboardPage() {
       </div>
       {rows.length ? (
         <div className="hint" style={{ marginTop: 10 }}>
-          分数是各题通过率的平均（0 到 100），下方小字是 95% 置信区间；勾选任意两行看配对比较；成绩超过 30 天标灰。
+          分数是各题通过率的平均（0 到 100），下方小字是 95% 置信区间；综合分 ={" "}
+          {board?.weights ? weightsText(board.weights) : ""}；勾选任意两行看配对比较；成绩超过 30 天标灰。
         </div>
       ) : null}
     </div>

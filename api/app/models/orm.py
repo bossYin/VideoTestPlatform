@@ -224,6 +224,38 @@ class TextJob(Base):
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
+class TextScore(Base):
+    """榜单成绩：每个「批次 × 通道」一行，批次结束时计算（docs/11 · 11.7）。
+
+    原厂基准就是 is_reference 为真的一条成绩；榜单按题库版本查这张表。
+    """
+
+    __tablename__ = "text_scores"
+    __table_args__ = (
+        UniqueConstraint("batch_id", "provider_model_id", name="uq_text_scores_batch_model"),
+        Index("ix_text_scores_suite", "suite_id", "suite_version", "tier"),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    batch_id: Mapped[str] = mapped_column(ForeignKey("batches.id", ondelete="CASCADE"), index=True)
+    provider_model_id: Mapped[int] = mapped_column(ForeignKey("provider_models.id"), index=True)
+    # 冗余存一份，方便按模型分组
+    canonical_model: Mapped[str] = mapped_column(String(128))
+    suite_id: Mapped[str] = mapped_column(String(64))
+    suite_version: Mapped[str] = mapped_column(String(16))
+    tier: Mapped[str] = mapped_column(String(16))
+    is_reference: Mapped[bool] = mapped_column(Boolean, default=False)
+    # 各类别的分数、置信区间、题数、分项，以及每道题的通过率（配对比较要用）
+    scores_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    # 首字延迟、输出速度、错误率、费用
+    perf_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    # 真伪结论（T6）：replaced | truncated | degraded | suspicious | unknown | consistent
+    verdict: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    verdict_ref_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    evidence_json: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 class Asset(Base):
     __tablename__ = "assets"
     __table_args__ = (Index("ix_assets_sha256", "sha256"),)

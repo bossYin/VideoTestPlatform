@@ -375,11 +375,14 @@ export const VERDICT_LABELS: Record<string, { label: string; badge: string; note
 };
 
 export const CALIBRATE_TIER = "calibrate";
+// 只画 SVG 的档位：不算能力分，不进榜单排名，画的图进榜单的画廊
+export const DRAW_TIER = "draw";
 
 export function tierLabel(tier: string | null): string {
   if (tier === "full") return "完整档";
   if (tier === "quick") return "快速档";
   if (tier === CALIBRATE_TIER) return "校准";
+  if (tier === DRAW_TIER) return "绘图";
   return tier || "-";
 }
 

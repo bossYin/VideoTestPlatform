@@ -87,6 +87,9 @@ def test_default_suite_has_pelican():
     assert quick == ["svg/pelican-bicycle"]
     full = {item.probe_id: n for item, n in suite.select("full") if item.category == "svg"}
     assert full == {pid: 2 for pid in ids}
+    # 内置「绘图」档位：只画全部 SVG 题
+    draw = [(item.category, n) for item, n in suite.select("draw")]
+    assert draw == [("svg", 2)] * 3
 
 
 def test_svg_item_requires_prompt():
@@ -164,3 +167,28 @@ async def test_gallery_in_report(admin_client, session, svg_suite):
     assert report["comparison"] == {}
     for channel in report["channels"]:
         assert "svg" not in channel
+
+
+async def test_draw_tier_writes_no_scores(admin_client, session):
+    from sqlalchemy import select
+
+    from app.models.orm import TextScore
+
+    ids = await setup_channels(admin_client)
+    resp = await create(admin_client, [ids["target"], ids["ref"]], suite_id="default", tier="draw")
+    assert resp.status_code == 201, resp.text
+    batch_id = resp.json()["batch_id"]
+    assert resp.json()["job_count"] == 2 * 3 * 2
+    router = RelayRouter(
+        {
+            REF_HOST: FakeTextRelay(responder=drawer(CIRCLE)),
+            TARGET_HOST: FakeTextRelay(responder=drawer(CIRCLE)),
+        }
+    )
+    await run_all(router, session)
+    report = (await admin_client.get(f"/api/text/batches/{batch_id}")).json()
+    assert report["status"] == "done"
+    assert len(report["svg_gallery"]) == 3
+    assert all(c["verdict"] is None for c in report["channels"])
+    rows = (await session.scalars(select(TextScore).where(TextScore.batch_id == batch_id))).all()
+    assert rows == []

@@ -17,6 +17,7 @@ import {
   SCORE_CATEGORIES,
   SVG_ERROR_LABELS,
   VERDICT_STYLE,
+  DRAW_TIER,
   daysAgo,
   SvgGalleryItem,
   svgDataUrl,
@@ -225,7 +226,7 @@ function PairedShort({ p }: { p: Paired | null | undefined }) {
 function VerdictCard({ report }: { report: TextReport }) {
   const done = report.status === "done" || report.status === "partial";
   const targets = report.channels.filter((c) => !c.is_reference);
-  if (!done || report.calibration || targets.length === 0) return null;
+  if (!done || report.calibration || report.tier === DRAW_TIER || targets.length === 0) return null;
   return (
     <div className="card flush" style={{ marginBottom: 16 }}>
       <div style={{ padding: "18px 20px 6px" }}>

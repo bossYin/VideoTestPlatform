@@ -26,6 +26,9 @@ VERSION_LENGTH = 12
 # 出题校准用的内置档位：全部代码题、每题 5 次（docs/11 · 11.8）
 CALIBRATE_TIER = "calibrate"
 CALIBRATE_SAMPLES = 5
+# 内置的「绘图」档位：只画 SVG（鹈鹕测试），几分钟出图，不算能力分、不进榜单排名
+DRAW_TIER = "draw"
+DRAW_SAMPLES = 2
 
 
 class SuiteError(ValueError):
@@ -72,8 +75,14 @@ class Suite:
         return {category: len(items) for category, items in self.items.items()}
 
     def all_tiers(self) -> dict[str, Tier]:
-        """题库定义的档位，再加上内置的「校准」档位（题库没有自己定义时）。"""
+        """题库定义的档位，再加上内置的「绘图」「校准」档位（题库没有自己定义时）。"""
         tiers = dict(self.tiers)
+        if DRAW_TIER not in tiers and self.items.get("svg"):
+            tiers[DRAW_TIER] = Tier(
+                key=DRAW_TIER,
+                label="绘图",
+                categories={"svg": CategoryPlan(count=None, samples=DRAW_SAMPLES)},
+            )
         if CALIBRATE_TIER not in tiers and self.items.get("code"):
             tiers[CALIBRATE_TIER] = Tier(
                 key=CALIBRATE_TIER,

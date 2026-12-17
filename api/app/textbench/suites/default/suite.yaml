@@ -18,4 +18,4 @@ tiers:
       code: {count: all, samples: 4}
       tools: {count: all, samples: 3}
       long_context: {count: all, samples: 2}
-      svg: {count: all, samples: 2}
+      svg: {count: all, samples: 1}

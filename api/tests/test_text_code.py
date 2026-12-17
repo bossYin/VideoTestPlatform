@@ -7,9 +7,17 @@ from dataclasses import dataclass
 import pytest
 
 from app.textbench.adapters.base import ChatResult
+from app.textbench.executor import get_executor
 from app.textbench.probes import get_probe
-from app.textbench.probes.code import CODE_MAX_TOKENS, CodeProbe, extract_code, validate_item
-from app.textbench.suite import ProbeItem, SuiteError, load_suite
+from app.textbench.probes.code import (
+    CODE_MAX_TOKENS,
+    TYPES,
+    CodeProbe,
+    extract_code,
+    self_check,
+    validate_item,
+)
+from app.textbench.suite import BUILTIN_DIR, ProbeItem, SuiteError, load_suite
 
 
 @dataclass
@@ -162,3 +170,42 @@ def test_suite_loader_reports_bad_code_item(tmp_path):
     )
     with pytest.raises(SuiteError, match="a.yaml"):
         load_suite(tmp_path)
+
+
+# ---------------- 默认题库自检 ----------------
+
+DEFAULT = load_suite(BUILTIN_DIR / "default", builtin=True)
+CODE_ITEMS = DEFAULT.items.get("code", [])
+
+
+def test_default_suite_has_code_items_of_every_type():
+    assert len(CODE_ITEMS) >= 10
+    assert {i.data["type"] for i in CODE_ITEMS} == set(TYPES)
+    assert {i.data["difficulty"] for i in CODE_ITEMS} == {"easy", "medium", "hard"}
+
+
+@pytest.mark.parametrize("item", CODE_ITEMS, ids=lambda i: i.probe_id)
+def test_default_code_solution_passes_hidden_tests(item):
+    result = self_check(item)
+    assert result is not None, "默认题库的每道代码题都要有参考答案"
+    assert result.all_passed, (result.failures, result.error)
+
+
+@pytest.mark.parametrize("item", CODE_ITEMS, ids=lambda i: i.probe_id)
+def test_default_code_tests_reject_empty_solution(item):
+    """隐藏测试不能被一个什么都不做的实现蒙混过去。"""
+    entry = item.data.get("entry")
+    stub = f"def {entry}(*args, **kwargs):\n    return None\n" if entry else "pass\n"
+    result = get_executor().run(stub, list(item.data["tests"]), setup=item.data.get("setup") or "")
+    assert not result.all_passed
+
+
+def test_self_check_without_solution():
+    assert self_check(ProbeItem("code/x", "code", {"prompt": "p", "tests": ["pass"]})) is None
+
+
+def test_quick_and_full_tiers_include_code():
+    quick = [(i, n) for i, n in DEFAULT.select("quick") if i.category == "code"]
+    full = [(i, n) for i, n in DEFAULT.select("full") if i.category == "code"]
+    assert len(quick) == 5 and all(n == 2 for _, n in quick)
+    assert len(full) == len(CODE_ITEMS) and all(n == 4 for _, n in full)

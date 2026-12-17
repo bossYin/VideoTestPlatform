@@ -8,6 +8,7 @@
     prompt      题意和函数签名
     setup       每条测试前都会执行的公共代码（可选）
     tests       隐藏测试列表，每条是一段 Python；可以用 with raises(ValueError): ...
+    solution    参考答案（可选），只用于自检隐藏测试是否写对，不会发给模型
 """
 
 from __future__ import annotations
@@ -63,10 +64,25 @@ def validate_item(item: ProbeItem) -> None:
     tests = data.get("tests")
     if not isinstance(tests, list) or not tests or not all(isinstance(t, str) for t in tests):
         raise ValueError(f"{item.probe_id} 的 tests 应为非空的字符串列表")
+    if data.get("solution") is not None and not isinstance(data.get("solution"), str):
+        raise ValueError(f"{item.probe_id} 的 solution 应为字符串")
     if data.get("type") is not None and data.get("type") not in TYPES:
         raise ValueError(f"{item.probe_id} 的 type 应为 {' / '.join(TYPES)}")
     if data.get("difficulty") is not None and data.get("difficulty") not in DIFFICULTIES:
         raise ValueError(f"{item.probe_id} 的 difficulty 应为 {' / '.join(DIFFICULTIES)}")
+
+
+def self_check(item: ProbeItem) -> ExecResult | None:
+    """用参考答案跑一遍隐藏测试；没有参考答案时返回 None。出题和校准时用。"""
+    solution = item.data.get("solution")
+    if not solution:
+        return None
+    return get_executor().run(
+        solution,
+        list(item.data["tests"]),
+        entry=item.data.get("entry"),
+        setup=str(item.data.get("setup") or ""),
+    )
 
 
 def _grade_json(

@@ -190,6 +190,7 @@ def gallery(items: list[ProbeItem], channels: list[dict[str, Any]]) -> list[dict
                 entries.append(
                     {
                         "channel": channel["key"],
+                        "job_id": job.id,
                         "sample_idx": job.sample_idx,
                         "status": job.status,
                         "valid": grade.get("valid"),

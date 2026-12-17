@@ -12,7 +12,7 @@ from ..adapters.registry import protocol_info
 from ..core.errors import AppError
 from ..core.security import new_id
 from ..models.orm import Batch, Provider, ProviderModel, TextJob, TextScore, User
-from . import calibrate, perf, scores
+from . import calibrate, perf, reviews, scores
 from .probes import code as code_probe
 from .probes import fingerprint, get_probe
 from .probes import long_context as long_probe
@@ -289,7 +289,9 @@ def _svg_gallery(batch: Batch, channels: list[dict[str, Any]]) -> list[dict[str,
     return svg_probe.gallery(items, entries)
 
 
-async def batch_report(session: AsyncSession, batch: Batch) -> dict[str, Any]:
+async def batch_report(
+    session: AsyncSession, batch: Batch, user_id: int | None = None
+) -> dict[str, Any]:
     jobs = list(
         (
             await session.scalars(
@@ -420,6 +422,7 @@ async def batch_report(session: AsyncSession, batch: Batch) -> dict[str, Any]:
         )
 
     svg_gallery = _svg_gallery(batch, channels)
+    await reviews.attach(session, svg_gallery, user_id)
     for channel in channels:
         channel.pop("_rows")
         channel.pop("_model")

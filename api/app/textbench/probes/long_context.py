@@ -265,6 +265,15 @@ def summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
         )
     lengths.sort(key=lambda g: g["target_tokens"] or 0)
 
+    per_item: dict[str, list[float]] = {}
+    for row in rows:
+        if row.get("score") is not None:
+            per_item.setdefault(row["probe_id"], []).append(row["score"])
+    items = [
+        {"probe_id": pid, "samples": len(v), "rate": round(sum(v) / len(v), 3)}
+        for pid, v in sorted(per_item.items())
+    ]
+
     graded = [g for g in lengths if g["rate"] is not None]
     rates = [r for g in graded for r in g["positions"].values() if r is not None]
     return {
@@ -272,6 +281,7 @@ def summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
         "lengths": lengths,
         "effective": _effective(lengths),
         "truncation": detect_truncation(lengths),
+        "items": items,
         "max_prompt_tokens": max((g["prompt_tokens"] or 0 for g in lengths), default=0) or None,
     }
 

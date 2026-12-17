@@ -147,7 +147,20 @@ export function SvgRow({
               </div>
             )}
             <figcaption style={{ padding: "6px 10px", fontSize: 12 }} title={item.prompt || undefined}>
-              <div style={{ fontWeight: 600 }}>{item.title}</div>
+              <div style={{ fontWeight: 600, display: "flex", gap: 6, alignItems: "center" }}>
+                {item.title}
+                {entry?.valid ? (
+                  entry.animated ? (
+                    <span className="badge badge-ok plain" title="图里有 SVG 或 CSS 动画">
+                      动画
+                    </span>
+                  ) : (
+                    <span className="badge badge-pending plain" title="题目要求动画，但这张图不会动">
+                      静态
+                    </span>
+                  )
+                ) : null}
+              </div>
               {entry ? (
                 <div className="muted">
                   {entry.completion_tokens != null ? `${entry.completion_tokens} 个输出 token` : ""}

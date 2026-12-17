@@ -27,7 +27,11 @@ from .base import ModelInfo, output_budget, simple_request
 CATEGORY = "svg"
 # 画图回答较长，思考模型还要先想一阵
 DEFAULT_MAX_TOKENS = 8192
-SYSTEM = "只输出一段完整的 SVG 代码，从 <svg 开始到 </svg> 结束，不要解释。"
+SYSTEM = (
+    "只输出一段完整的 SVG 代码，从 <svg 开始到 </svg> 结束，不要解释。"
+    "需要动画时用 SVG 自带的动画元素（animate、animateTransform、animateMotion）或 <style> 里的 CSS 动画，"
+    "不要用 JavaScript。"
+)
 # 单张图最多保留的字节数，超过的视为异常回答
 MAX_SVG_BYTES = 300_000
 
@@ -109,7 +113,7 @@ def sanitize(svg: str) -> tuple[str | None, dict[str, Any]]:
     removed = _clean(root)
     elements = sum(1 for _ in root.iter())
     cleaned = ET.tostring(root, encoding="unicode")
-    return cleaned, {"elements": elements, "removed": removed}
+    return cleaned, {"elements": elements, "removed": removed, "animated": is_animated(root)}
 
 
 class SvgProbe:
@@ -143,6 +147,22 @@ class SvgProbe:
         return None, {"valid": True, "svg": cleaned, "bytes": len(cleaned.encode()), **info}
 
 
+_ANIMATION_TAGS = {"animate", "animatetransform", "animatemotion", "set"}
+
+
+def is_animated(root: ET.Element) -> bool:
+    """清洗后的图里有没有动画：SVG 自带的动画元素，或 <style> 里的 CSS 动画。"""
+    for el in root.iter():
+        name = _local(el.tag)
+        if name in _ANIMATION_TAGS:
+            return True
+        if name == "style" and re.search(r"@keyframes|animation\s*:", el.text or "", re.I):
+            return True
+        if re.search(r"animation\s*:", el.get("style") or "", re.I):
+            return True
+    return False
+
+
 def gallery(items: list[ProbeItem], channels: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """报告里的 SVG 画廊：每道题一组，组里是各通道的每次回答。
 
@@ -172,6 +192,7 @@ def gallery(items: list[ProbeItem], channels: list[dict[str, Any]]) -> list[dict
                         "sample_idx": job.sample_idx,
                         "status": job.status,
                         "valid": grade.get("valid"),
+                        "animated": grade.get("animated"),
                         "svg": grade.get("svg"),
                         "error": grade.get("error") or job.error_code,
                         "completion_tokens": usage.get("completion_tokens"),

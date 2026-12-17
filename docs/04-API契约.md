@@ -266,12 +266,13 @@ data: {}
 ```
 
 ### GET /api/text/targets
-按标准模型分组列出代码生成模型，并标出每组会自动带上的参照。
+按标准模型分组列出代码生成模型，标出每组的参照通道，以及每个通道在各题库版本、档位下最新一次成绩的时间（新建页据此提示「不必重跑」）。
 ```json
 [{
   "canonical_model": "deepseek-v3",
   "reference": {"provider_model_id": 2, "label": "参照平台 / DeepSeek V3", "tier": "A"},
-  "models": [{"id": 3, "alias": "DeepSeek V3", "provider_name": "某中转", "enabled": true, "is_reference": false}]
+  "models": [{"id": 3, "alias": "DeepSeek V3", "provider_name": "某中转", "enabled": true, "is_reference": false,
+              "scores": [{"suite_id": "default", "suite_version": "f21bd99b1742", "tier": "full", "created_at": "..."}]}]
 }]
 ```
 
@@ -283,9 +284,9 @@ data: {}
 ```json
 { "batch_id": "tb_...", "job_count": 18, "channels": 2, "references": 1, "estimated_cost": 0.009, "suite_version": "a002498e50b4" }
 ```
-同一标准模型下的参照通道（A 优先于 B）自动加入；不支持思考的模型跳过思考题。
+**只跑勾选的通道**，不再自动带参照。勾选的通道里标了参照（A、B 级）的，记为本批次的参照，跑完就是新的原厂基准，`references` 是它们的个数。不支持思考的模型跳过思考题。
 
-`tier` 可选题库定义的档位，以及内置的 `calibrate`（校准：全部代码题、每题 5 次）。校准批次只跑选中的通道，不自动带参照，`references` 为 0。
+`tier` 可选题库定义的档位，以及内置的 `calibrate`（校准：全部代码题、每题 5 次）。校准批次不分参照，`references` 为 0。
 
 ### GET /api/text/batches
 分页列出代码生成批次，字段同视频批次列表，另有 `suite_id`、`tier`。视频的 `/api/batches` 不再返回代码生成批次。
@@ -387,14 +388,46 @@ data: {}
 ### POST /api/text/batches/{id}/cancel
 还没发出的调用不再发送，正在进行的会跑完。
 
-### 规划中（T5、T6）
+**报告里的基准和真伪结论**：
 
-- 报告 JSON 增加每个通道的能力分（分类别、分题型，带置信区间）和真伪结论。
-- `GET /api/text/leaderboard?suite_version=`：当前或指定题库版本的榜单，每个通道一条最新成绩。
-- `GET /api/text/compare?a=&b=`：两条成绩的配对比较结果。
-- 题库校准试跑的接口。
+- `compared_with`：这个通道和谁比较。`source` 为 `batch` 表示本批次带的参照；为 `stored` 表示库里同一题库版本下最新的原厂基准（另有 `batch_id`、`created_at`）；没有基准时为 `null`。参照自身也为 `null`。
+- `verdict`：批次结束后才有，以批次结束时写入 `text_scores` 的为准，之后新增的基准不改变旧报告。参照自身、既没有基准也凑不齐 2 个同模型通道交叉对比的为 `null`。
+```json
+"verdict": {
+  "verdict": "degraded", "label": "降智", "level": "A", "baseline": "参照平台 / DeepSeek V3",
+  "categories": {"tools": {"diff": -100.0, "ci": [-100.0, -100.0], "items": 10, "significant": true, "status": "lower"}},
+  "evidence": ["工具调用：配对差 -100.0 分（95% 区间 -100.0 到 -100.0，10 道题），显著偏低", "分词指纹一致：没有换成别家的模型"]
+}
+```
+`verdict`：`replaced`（模型被替换）/ `truncated`（上下文被截断）/ `degraded`（降智）/ `suspicious`（可疑）/ `unknown`（无法判定）/ `consistent`（和原厂一致）。`level` 为 `D` 表示和同模型其他通道交叉对比，结论最多到「可疑」。`categories[*].status`：`ok` / `lower`（显著偏低）/ `insufficient`（共同的题不足 10 道）。
 
-设计见 [11 代码生成模型测评设计](11-代码生成模型测评设计.md) 11.6、11.10，实现后补全字段。
+### GET /api/text/leaderboard
+榜单。参数：`suite_id`（默认 `default`）、`version`（默认最新）、`tier`（默认 `full`）。
+```json
+{
+  "suite_id": "default", "version": "f21bd99b1742", "tier": "full",
+  "versions": [{"version": "f21bd99b1742", "scores": 6, "channels": 5, "latest": "..."}],
+  "rows": [{
+    "key": "7", "score_id": "ts_...", "batch_id": "tb_...", "provider_model_id": 7, "provider_id": 3,
+    "provider_name": "某中转", "alias": "DeepSeek V3", "canonical_model": "deepseek-v3", "protocol_label": "...",
+    "is_reference": false, "reference_tier": null,
+    "categories": {"code": {"score": 70.0, "ci": [40.0, 100.0], "items": 10},
+                   "tools": {...}, "long_context": {"score": 55.6, "ci": [...], "items": 9, "effective": {"length": "32k", "tokens": 32000}}},
+    "perf": {"ttft_p50_ms": 207, "speed_p50_tps": 2000.0, "error_rate": 0.0, "cost": 0.5, "cost_per_item": 0.0162},
+    "verdict": "truncated", "verdict_label": "上下文被截断", "verdict_level": "A", "verdict_evidence": ["..."],
+    "vs_reference": {"code": {"diff": -30.0, "ci": [-60.0, 0.0], "items": 10, "significant": false, "direction": "same"}},
+    "created_at": "...", "stale": false, "runs": 1
+  }],
+  "rankings": {"code": [{"key": "7", "rank": 3, "tier": 1, "score": 70.0, "ci": [...], "items": 10, "vs_leader": {...}}]}
+}
+```
+每个通道一行，取这张榜下最近一次成绩；`runs` 是这个通道在这张榜下测过几次；`stale` 表示超过 30 天。`vs_reference` 是和同一标准模型原厂基准的配对比较（参照自身和没有基准的为 `null`）。`rankings` 是各类别的排名和梯队，`key` 对应行的 `key`。没有成绩时 `version` 为 `null`、`rows` 为空。
+
+### GET /api/text/leaderboard/compare?a=&b=
+两条成绩（`score_id`）逐类配对比较：`{"a": "...", "b": "...", "categories": {"code": {"diff": 30.0, "ci": [...], "items": 10, "significant": true, "direction": "higher"}}}`。`diff` 是 A 减 B。两条成绩不在同一题库版本时返回 422，不存在时 404。
+
+### GET /api/text/leaderboard/history
+参数：`provider_model_id`、`suite_id`、`version`、`tier`（默认 `full`）。返回这个通道在这张榜下的历次成绩，最新在前：`[{"score_id", "batch_id", "created_at", "categories", "verdict", "verdict_label"}]`。用来发现间歇性降智或中转偷偷换了上游。
 
 ## 4.13 错误码
 

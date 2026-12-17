@@ -2,13 +2,23 @@
 
 from __future__ import annotations
 
+from . import code, tools
 from .base import Probe
 from .code import CodeProbe
 from .fingerprint import FingerprintProbe
+from .tools import ToolsProbe
 
 PROBES: dict[str, Probe] = {
     FingerprintProbe.category: FingerprintProbe(),
     CodeProbe.category: CodeProbe(),
+    ToolsProbe.category: ToolsProbe(),
+}
+
+
+# 加载题库时的格式检查
+VALIDATORS = {
+    "code": code.validate_item,
+    "tools": tools.validate_item,
 }
 
 
@@ -19,4 +29,4 @@ def get_probe(category: str) -> Probe:
     return probe
 
 
-__all__ = ["PROBES", "Probe", "get_probe"]
+__all__ = ["PROBES", "VALIDATORS", "Probe", "get_probe"]

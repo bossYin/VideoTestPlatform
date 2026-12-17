@@ -190,13 +190,15 @@ def _parse_items(category: str, path: Path, seen: set[str]) -> list[ProbeItem]:
 
 def _validate(item: ProbeItem, path: Path) -> None:
     """各类别自己的格式检查；放在加载时做，题库写错了在设置页就能看到原因。"""
-    if item.category == "code":
-        from .probes.code import validate_item
+    from .probes import VALIDATORS
 
-        try:
-            validate_item(item)
-        except ValueError as exc:
-            raise SuiteError(f"{path.name}：{exc}") from exc
+    validate = VALIDATORS.get(item.category)
+    if validate is None:
+        return
+    try:
+        validate(item)
+    except ValueError as exc:
+        raise SuiteError(f"{path.name}：{exc}") from exc
 
 
 def load_suite(root: Path, *, builtin: bool = False) -> Suite:

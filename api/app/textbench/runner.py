@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -24,6 +25,8 @@ from .adapters.base import ChatResult
 from .probes import get_probe
 from .probes.base import request_from_json
 from .suite import ProbeItem, Suite, SuiteError, get_suite
+
+log = logging.getLogger(__name__)
 
 ACTIVE = {"pending", "queued", "running"}
 MAX_RETRIES = 2
@@ -94,6 +97,14 @@ async def refresh_text_batch(session: AsyncSession, batch_id: str) -> None:
         return
     batch.status = "done" if not counts.get("failed") else "partial"
     await session.commit()
+    # 批次结束时算一次报告，写入榜单成绩（text_scores）
+    from .service import batch_report
+
+    try:
+        await batch_report(session, batch)
+    except Exception:  # noqa: BLE001 - 成绩写入失败不影响任务本身，打开报告时还会补算
+        log.exception("批次 %s 的榜单成绩计算失败", batch_id)
+        await session.rollback()
 
 
 def _find_item(suite: Suite, probe_id: str) -> ProbeItem | None:

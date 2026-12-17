@@ -86,6 +86,8 @@ export type CodeItem = {
 
 export type CodeSummary = {
   score: number | null;
+  // 95% 置信区间（按题重抽样），0 到 100
+  ci?: [number, number] | null;
   items_graded: number;
   items_total: number;
   samples: number;
@@ -98,6 +100,8 @@ export type CodeSummary = {
 
 export type ToolsSummary = {
   score: number | null;
+  // 95% 置信区间（按题重抽样），0 到 100
+  ci?: [number, number] | null;
   items_graded: number;
   items_total: number;
   samples: number;
@@ -118,6 +122,8 @@ export type LongContextLength = {
 
 export type LongContextSummary = {
   score: number | null;
+  // 95% 置信区间（按题重抽样），0 到 100
+  ci?: [number, number] | null;
   lengths: LongContextLength[];
   effective: { length: string; tokens: number | null } | null;
   truncation: {
@@ -129,6 +135,50 @@ export type LongContextSummary = {
   } | null;
   max_prompt_tokens: number | null;
 };
+
+export type Paired = {
+  diff: number | null;
+  ci: [number, number] | null;
+  items: number;
+  significant: boolean;
+  direction: "higher" | "lower" | "same" | "unknown";
+};
+
+export type RankRow = {
+  key: string;
+  rank: number | null;
+  tier: number | null;
+  score: number | null;
+  ci: [number, number] | null;
+  items: number;
+  vs_leader: Paired | null;
+};
+
+export type CategoryComparison = {
+  ranking: RankRow[];
+  pairs: (Paired & { a: string; b: string })[];
+};
+
+export const SCORE_CATEGORIES = ["code", "tools", "long_context"] as const;
+
+// 和后端 stats.describe 同样的写法
+export function describePaired(p: Paired, a: string, b: string): string {
+  if (p.direction === "unknown" || p.ci === null || p.diff === null) return `${a} 和 ${b} 共同的题太少，无法比较`;
+  const span = `95% 区间 ${p.ci[0]} 到 ${p.ci[1]}`;
+  if (!p.significant) return `${a} 和 ${b} 无显著差异（差 ${p.diff} 分，${span}）`;
+  return `${a} 比 ${b} ${p.direction === "higher" ? "高" : "低"} ${Math.abs(p.diff)} 分（${span}）`;
+}
+
+// 把 A 减 B 的结果翻成 B 减 A
+export function flipPaired(p: Paired): Paired {
+  const direction = p.direction === "higher" ? "lower" : p.direction === "lower" ? "higher" : p.direction;
+  return {
+    ...p,
+    diff: p.diff === null ? null : -p.diff,
+    ci: p.ci ? [-p.ci[1], -p.ci[0]] : null,
+    direction,
+  };
+}
 
 export type CalibrationItem = {
   probe_id: string;
@@ -163,6 +213,8 @@ export type Channel = {
   code?: CodeSummary;
   tools?: ToolsSummary;
   long_context?: LongContextSummary;
+  // 和同一标准模型的参照（原厂）逐类配对比较；批次结束后才有
+  vs_reference?: Record<string, Paired> | null;
   compared_with: { label: string; tier: string | null } | null;
   usage_check: (Part & { ratio: number | null }) | null;
 };
@@ -180,6 +232,8 @@ export type TextReport = {
   estimated_cost: number | null;
   channels: Channel[];
   calibration: Calibration | null;
+  // 各类别的排名、梯队和两两比较；批次结束后才有
+  comparison: Record<string, CategoryComparison> | null;
 };
 
 export const CATEGORY_LABELS: Record<string, string> = {

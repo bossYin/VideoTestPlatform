@@ -12,7 +12,7 @@ from ..adapters.registry import protocol_info
 from ..core.errors import AppError
 from ..core.security import new_id
 from ..models.orm import Batch, Provider, ProviderModel, TextJob, User
-from . import calibrate, perf
+from . import calibrate, perf, scores
 from .probes import code as code_probe
 from .probes import fingerprint, get_probe
 from .probes import long_context as long_probe
@@ -360,6 +360,20 @@ async def batch_report(session: AsyncSession, batch: Batch) -> dict[str, Any]:
         channel.pop("_model")
     channels.sort(key=lambda c: (c["canonical_model"], not c["is_reference"], c["provider_name"]))
 
+    # 能力分的置信区间随时可算；排名和配对比较要重抽样，批次结束后才算（进度页每 3 秒轮询一次）
+    scores.add_intervals(channels)
+    done = batch.status in scores.FINISHED
+    for channel in channels:
+        reference = references.get(channel["canonical_model"])
+        channel["vs_reference"] = (
+            scores.vs_reference(channel, reference)
+            if done and reference is not None and reference is not channel
+            else None
+        )
+    comparison = scores.comparison(channels) if done else None
+    if done and not await scores.has_scores(session, batch.id):
+        await scores.save_scores(session, batch, channels)
+
     finished = sum(1 for j in jobs if j.status in ("succeeded", "failed", "cancelled"))
     calibration = _calibration(jobs, channels) if batch.tier == CALIBRATE_TIER else None
     return {
@@ -375,6 +389,7 @@ async def batch_report(session: AsyncSession, batch: Batch) -> dict[str, Any]:
         "estimated_cost": (batch.stats_json or {}).get("estimated_cost"),
         "channels": channels,
         "calibration": calibration,
+        "comparison": comparison,
     }
 
 

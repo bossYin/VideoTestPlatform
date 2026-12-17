@@ -2,16 +2,18 @@
 
 from __future__ import annotations
 
-from . import code, tools
+from . import code, long_context, tools
 from .base import Probe
 from .code import CodeProbe
 from .fingerprint import FingerprintProbe
+from .long_context import LongContextProbe
 from .tools import ToolsProbe
 
 PROBES: dict[str, Probe] = {
     FingerprintProbe.category: FingerprintProbe(),
     CodeProbe.category: CodeProbe(),
     ToolsProbe.category: ToolsProbe(),
+    LongContextProbe.category: LongContextProbe(),
 }
 
 
@@ -19,6 +21,7 @@ PROBES: dict[str, Probe] = {
 VALIDATORS = {
     "code": code.validate_item,
     "tools": tools.validate_item,
+    "long_context": long_context.validate_item,
 }
 
 

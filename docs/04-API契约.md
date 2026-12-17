@@ -286,7 +286,7 @@ data: {}
 ```
 **只跑勾选的通道**，不再自动带参照。勾选的通道里标了参照（A、B 级）的，记为本批次的参照，跑完就是新的原厂基准，`references` 是它们的个数。不支持思考的模型跳过思考题。
 
-`tier` 可选题库定义的档位，以及内置的 `calibrate`（校准：全部代码题、每题 5 次）。校准批次不分参照，`references` 为 0。
+`tier` 可选题库定义的档位，以及两个内置档位：`draw`（绘图：只画全部 SVG 题，每题 2 次；不算能力分、不写 `text_scores`、没有真伪结论，画的图进榜单画廊）和 `calibrate`（校准：全部代码题、每题 5 次）。校准批次不分参照，`references` 为 0。
 
 ### GET /api/text/batches
 分页列出代码生成批次，字段同视频批次列表，另有 `suite_id`、`tier`。视频的 `/api/batches` 不再返回代码生成批次。
@@ -407,24 +407,39 @@ data: {}
 {
   "suite_id": "default", "version": "f21bd99b1742", "tier": "full",
   "versions": [{"version": "f21bd99b1742", "scores": 6, "channels": 5, "latest": "..."}],
+  "weights": {"code": 0.5, "tools": 0.25, "long_context": 0.25},
   "rows": [{
     "key": "7", "score_id": "ts_...", "batch_id": "tb_...", "provider_model_id": 7, "provider_id": 3,
     "provider_name": "某中转", "alias": "DeepSeek V3", "canonical_model": "deepseek-v3", "protocol_label": "...",
     "is_reference": false, "reference_tier": null,
     "categories": {"code": {"score": 70.0, "ci": [40.0, 100.0], "items": 10},
                    "tools": {...}, "long_context": {"score": 55.6, "ci": [...], "items": 9, "effective": {"length": "32k", "tokens": 32000}}},
+    "composite": {"score": 66.4, "ci": [43.9, 86.9], "items": 35, "missing": []},
     "perf": {"ttft_p50_ms": 207, "speed_p50_tps": 2000.0, "error_rate": 0.0, "cost": 0.5, "cost_per_item": 0.0162},
     "verdict": "truncated", "verdict_label": "上下文被截断", "verdict_level": "A", "verdict_evidence": ["..."],
-    "vs_reference": {"code": {"diff": -30.0, "ci": [-60.0, 0.0], "items": 10, "significant": false, "direction": "same"}},
+    "vs_reference": {"overall": {"diff": -33.6, "ci": [...], "items": 35, "significant": true, "direction": "lower"},
+                     "code": {"diff": -30.0, "ci": [-60.0, 0.0], "items": 10, "significant": false, "direction": "same"}},
     "created_at": "...", "stale": false, "runs": 1
   }],
-  "rankings": {"code": [{"key": "7", "rank": 3, "tier": 1, "score": 70.0, "ci": [...], "items": 10, "vs_leader": {...}}]}
+  "rankings": {"overall": [...], "code": [{"key": "7", "rank": 3, "tier": 1, "score": 70.0, "ci": [...], "items": 10, "vs_leader": {...}}]}
 }
 ```
+**综合分** `composite`：代码 50%、工具调用 25%、长上下文 25%，在这张榜实际出现的类别里重新归一（`weights`）。缺任何一类成绩的通道 `score` 为 `null`，`missing` 列出缺的类别，排在最后。区间按类别各自重抽样后加权得到。`rankings.overall` 是综合排名和梯队，`vs_reference.overall` 是综合分的配对比较；行按综合分从高到低排。
 每个通道一行，取这张榜下最近一次成绩；`runs` 是这个通道在这张榜下测过几次；`stale` 表示超过 30 天。`vs_reference` 是和同一标准模型原厂基准的配对比较（参照自身和没有基准的为 `null`）。`rankings` 是各类别的排名和梯队，`key` 对应行的 `key`。没有成绩时 `version` 为 `null`、`rows` 为空。
 
+### GET /api/text/leaderboard/drawings?suite_id=
+榜单画廊：每个通道最近一次画的 SVG（任何档位都算，包括 `draw`）。
+```json
+{
+  "channels": [{"key": "2", "provider_model_id": 2, "provider_name": "参照平台", "alias": "DeepSeek V3", "canonical_model": "deepseek-v3",
+                "is_reference": true, "reference_tier": "A", "original": true, "batch_id": "tb_...", "created_at": "..."}],
+  "items": [{"probe_id": "svg/pelican-bicycle", "title": "鹈鹕骑自行车", "prompt": "...", "entries": [...]}]
+}
+```
+`original` 标出每个标准模型当前的原厂通道（标了参照的，A 级优先），榜单顶部的「原厂基准」用它。`items` 的格式同报告里的 `svg_gallery`。
+
 ### GET /api/text/leaderboard/compare?a=&b=
-两条成绩（`score_id`）逐类配对比较：`{"a": "...", "b": "...", "categories": {"code": {"diff": 30.0, "ci": [...], "items": 10, "significant": true, "direction": "higher"}}}`。`diff` 是 A 减 B。两条成绩不在同一题库版本时返回 422，不存在时 404。
+两条成绩（`score_id`）逐类配对比较，另有综合一项 `overall`：`{"a": "...", "b": "...", "categories": {"code": {"diff": 30.0, "ci": [...], "items": 10, "significant": true, "direction": "higher"}}}`。`diff` 是 A 减 B。两条成绩不在同一题库版本时返回 422，不存在时 404。
 
 ### GET /api/text/leaderboard/history
 参数：`provider_model_id`、`suite_id`、`version`、`tier`（默认 `full`）。返回这个通道在这张榜下的历次成绩，最新在前：`[{"score_id", "batch_id", "created_at", "categories", "verdict", "verdict_label"}]`。用来发现间歇性降智或中转偷偷换了上游。

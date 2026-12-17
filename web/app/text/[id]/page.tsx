@@ -417,7 +417,7 @@ function SvgGallery({ items, channels }: { items: SvgGalleryItem[]; channels: Ch
                   <SvgImage
                     src={svgDataUrl(e.svg)}
                     alt={`${label} 画的${item.title}`}
-                    style={{ maxWidth: "100%", maxHeight: "100%", cursor: "zoom-in" }}
+                    style={{ width: "100%", height: "100%", objectFit: "contain", cursor: "zoom-in" }}
                     onClick={() => setZoom({ src: svgDataUrl(e.svg as string), label })}
                   />
                 ) : (

@@ -201,6 +201,7 @@ function ScoreWithCi({ score, ci }: { score: number | null; ci?: [number, number
 function PairedShort({ p }: { p: Paired | null | undefined }) {
   if (!p) return <span className="muted">-</span>;
   if (p.direction === "unknown" || p.diff === null) return <span className="muted">题太少</span>;
+  if (p.diff === 0 && !p.significant) return <span className="muted">无差异</span>;
   const sign = p.diff > 0 ? "+" : p.diff < 0 ? "−" : "";
   const title = p.ci ? `平均差 ${p.diff} 分，95% 区间 ${p.ci[0]} 到 ${p.ci[1]}，共 ${p.items} 道题` : undefined;
   const style: React.CSSProperties = !p.significant
@@ -354,7 +355,8 @@ function CodeScoreTable({ channels }: { channels: Channel[] }) {
       <div style={{ padding: "18px 20px 6px" }}>
         <h2 className="section-title">代码题得分</h2>
         <div className="card-desc" style={{ margin: 0 }}>
-          得分 = 各题通过率的平均（0 到 100），在沙箱里跑隐藏测试，全部通过才算这次做对；置信区间和显著性在后续版本补上
+          得分 = 各题通过率的平均（0 到 100），下方小字是 95%
+          置信区间；在沙箱里跑隐藏测试，全部通过才算这次做对。排名和显著性见「能力对比」
         </div>
       </div>
       <div className="table-wrap">

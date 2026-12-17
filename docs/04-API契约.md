@@ -305,7 +305,8 @@ data: {}
       "reasoning": {"status": "skipped"}, "cache": {"status": "suspect"}, "model_name": {"status": "ok"}
     },
     "perf": {"ttft_p50_ms": 209, "ttft_p90_ms": 219, "speed_p50_tps": 90.9, "error_rate": 0.0, "cost": 0.0016},
-    "usage_check": {"status": "ok", "ratio": 1.0}
+    "usage_check": {"status": "ok", "ratio": 1.0},
+    "reasoning_unflagged": false, "capped_jobs": 0
   }]
 }
 ```
@@ -391,7 +392,9 @@ data: {}
 **报告里的基准和真伪结论**：
 
 - `compared_with`：这个通道和谁比较。`source` 为 `batch` 表示本批次带的参照；为 `stored` 表示库里同一题库版本下最新的原厂基准（另有 `batch_id`、`created_at`）；没有基准时为 `null`。参照自身也为 `null`。
-- `verdict`：批次结束后才有，以批次结束时写入 `text_scores` 的为准，之后新增的基准不改变旧报告。参照自身、既没有基准也凑不齐 2 个同模型通道交叉对比的为 `null`。
+- `reasoning_unflagged`：上游返回了思考过程，但模型没勾「支持思考」（输出上限按普通模型给）；`capped_jobs`：输出到上限被截断的回答数。SVG 的 `error` 新增 `reasoning_exhausted`（输出上限全用在思考上，正文为空）。
+
+`verdict`：批次结束后才有，以批次结束时写入 `text_scores` 的为准，之后新增的基准不改变旧报告。参照自身、既没有基准也凑不齐 2 个同模型通道交叉对比的为 `null`。
 ```json
 "verdict": {
   "verdict": "degraded", "label": "降智", "level": "A", "baseline": "参照平台 / DeepSeek V3",

@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { Board, BoardRow, CATEGORY_LABELS, daysAgo, Drawings, fmt, SCORE_CATEGORIES } from "../../lib/text";
-import { SvgPicture, SvgZoom, SvgZoomTarget } from "../../components/svg-view";
+import { SvgRow, SvgZoom, SvgZoomTarget } from "../../components/svg-view";
 
 type Original = {
   canonical: string;
@@ -65,12 +65,10 @@ function Stat({ label, value, ci }: { label: string; value: number | null | unde
 }
 
 export function OriginalsCard({ board, drawings }: { board: Board | null; drawings: Drawings | null }) {
-  const [active, setActive] = useState(0);
   const [zoom, setZoom] = useState<SvgZoomTarget | null>(null);
   const originals = collect(board, drawings);
   if (originals.length === 0) return null;
   const items = drawings?.items || [];
-  const item = items.length ? items[Math.min(active, items.length - 1)] : null;
   const drawnAt = new Map((drawings?.channels || []).map((c) => [c.key, c]));
 
   return (
@@ -80,24 +78,11 @@ export function OriginalsCard({ board, drawings }: { board: Board | null; drawin
         <div className="card-desc" style={{ margin: 0 }}>
           各模型原厂（参照通道）的最新成绩和它画的图；下面榜单里「与原厂」和真伪结论都拿它比较
         </div>
-        {items.length > 1 ? (
-          <div className="chip-row" style={{ marginTop: 10 }}>
-            {items.map((g, i) => (
-              <button
-                key={g.probe_id}
-                type="button"
-                className={`chip${g.probe_id === item?.probe_id ? " active" : ""}`}
-                onClick={() => setActive(i)}
-              >
-                {g.title}
-              </button>
-            ))}
-          </div>
-        ) : null}
       </div>
       <div style={{ padding: "6px 20px 18px", display: "grid", gap: 12 }}>
         {originals.map((o) => {
-          const entries = item && o.drawingKey ? item.entries.filter((e) => e.channel === o.drawingKey) : [];
+          const hasDrawings =
+            o.drawingKey !== null && items.some((g) => g.entries.some((e) => e.channel === o.drawingKey));
           const drawn = o.drawingKey ? drawnAt.get(o.drawingKey) : undefined;
           return (
             <div
@@ -107,7 +92,7 @@ export function OriginalsCard({ board, drawings }: { board: Board | null; drawin
                 borderRadius: 10,
                 padding: 14,
                 display: "grid",
-                gridTemplateColumns: "minmax(260px, 1fr) 2fr",
+                gridTemplateColumns: "minmax(260px, 1fr) minmax(0, 2fr)",
                 gap: 16,
                 alignItems: "start",
               }}
@@ -143,38 +128,14 @@ export function OriginalsCard({ board, drawings }: { board: Board | null; drawin
                 )}
               </div>
               <div>
-                {entries.length ? (
+                {hasDrawings ? (
                   <>
-                    <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-                      {entries.map((e) => (
-                        <figure
-                          key={e.sample_idx}
-                          style={{
-                            margin: 0,
-                            width: 180,
-                            border: "1px solid var(--border)",
-                            borderRadius: 8,
-                            overflow: "hidden",
-                          }}
-                        >
-                          <SvgPicture entry={e} label={`${o.label} 画的${item?.title}`} onZoom={setZoom} />
-                          {entries.length > 1 ? (
-                            <figcaption className="muted" style={{ fontSize: 12, padding: "4px 8px" }}>
-                              第 {e.sample_idx + 1} 次
-                            </figcaption>
-                          ) : null}
-                        </figure>
-                      ))}
-                    </div>
-                    <div className="muted" style={{ fontSize: 12, marginTop: 6 }}>
-                      {item?.title}
-                      {drawn ? (
-                        <>
-                          {" · "}
-                          <Link href={`/text/${drawn.batch_id}`}>{when(drawn.created_at)}画的</Link>
-                        </>
-                      ) : null}
-                    </div>
+                    <SvgRow items={items} channel={o.drawingKey as string} label={o.label} onZoom={setZoom} />
+                    {drawn ? (
+                      <div className="muted" style={{ fontSize: 12, marginTop: 6 }}>
+                        <Link href={`/text/${drawn.batch_id}`}>{when(drawn.created_at)}画的</Link>
+                      </div>
+                    ) : null}
                   </>
                 ) : (
                   <div className="muted" style={{ fontSize: 13, paddingTop: 4 }}>

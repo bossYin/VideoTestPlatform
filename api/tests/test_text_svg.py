@@ -1,0 +1,166 @@
+"""SVG 绘图题（鹈鹕测试）：提取、清洗、判分，以及报告里的画廊。"""
+
+from __future__ import annotations
+
+import shutil
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+import pytest
+
+from app.core.config import settings
+from app.textbench.adapters.base import ChatResult
+from app.textbench.probes.svg import SvgProbe, extract_svg, sanitize
+from app.textbench.suite import BUILTIN_DIR, ProbeItem, SuiteError, get_suite
+
+from .fakes_text import FakeTextRelay, RelayRouter, openai_stream
+from .test_text_batches import REF_HOST, TARGET_HOST, create, run_all, setup_channels
+
+ITEM = ProbeItem("svg/pelican-bicycle", "svg", {"title": "鹈鹕骑自行车", "prompt": "draw"})
+CIRCLE = '<svg viewBox="0 0 10 10"><circle cx="5" cy="5" r="4" fill="orange"/></svg>'
+
+
+def grade(content: str, finish: str = "stop"):
+    return SvgProbe().grade(ITEM, ChatResult(content=content, finish_reason=finish))
+
+
+def test_extract_from_markdown_fence():
+    text = f"好的，这是图：\n```svg\n{CIRCLE}\n```\n希望你喜欢"
+    assert extract_svg(text) == CIRCLE
+    assert extract_svg("<svg><rect/>") is None
+    assert extract_svg("没有图") is None
+
+
+def test_grade_valid_adds_namespace():
+    score, data = grade(CIRCLE)
+    assert score is None
+    assert data["valid"] is True
+    assert data["elements"] == 2
+    root = ET.fromstring(data["svg"])
+    assert root.tag == "{http://www.w3.org/2000/svg}svg"
+    # 补上的是默认命名空间，序列化后没有 ns0: 前缀
+    assert data["svg"].startswith('<svg xmlns="http://www.w3.org/2000/svg"')
+    assert "ns0" not in data["svg"]
+
+
+def test_grade_errors():
+    assert grade("<svg><rect>", finish="length")[1] == {"valid": False, "error": "truncated"}
+    assert grade("我画不了")[1] == {"valid": False, "error": "no_svg"}
+    bad = grade("<svg><rect></svg>")[1]
+    assert bad["valid"] is False and bad["error"] == "invalid_xml"
+    bomb = '<!DOCTYPE svg [<!ENTITY a "aaaa">]><svg>&a;</svg>'
+    assert sanitize(bomb)[1]["error"] == "doctype"
+    assert sanitize("<svg>" + "x" * 400_000 + "</svg>")[1]["error"] == "too_large"
+
+
+def test_sanitize_removes_scripts_and_links():
+    svg = (
+        '<svg xmlns:xlink="http://www.w3.org/1999/xlink" onload="alert(1)">'
+        "<script>alert(1)</script>"
+        '<foreignObject><div xmlns="http://www.w3.org/1999/xhtml">hi</div></foreignObject>'
+        '<a href="javascript:alert(1)"><rect width="1" height="1" onclick="x()"/></a>'
+        '<image xlink:href="https://evil.test/a.png"/>'
+        '<use xlink:href="#shape"/>'
+        '<rect style="fill:url(http://evil.test/x)"/>'
+        "</svg>"
+    )
+    cleaned, info = sanitize(svg)
+    assert cleaned is not None
+    lowered = cleaned.lower()
+    for bad in ("script", "foreignobject", "onload", "onclick", "javascript:", "evil.test"):
+        assert bad not in lowered, bad
+    # 文档内引用保留
+    assert 'href="#shape"' in cleaned
+    assert info["removed"] == 7
+
+
+def test_undeclared_xlink_is_fixed():
+    _, data = grade('<svg><use xlink:href="#a"/></svg>')
+    assert data["valid"] is True
+
+
+def test_default_suite_has_pelican():
+    suite = get_suite("default")
+    ids = [item.probe_id for item in suite.items["svg"]]
+    assert ids[0] == "svg/pelican-bicycle" and len(ids) == 3
+    quick = [item.probe_id for item, _ in suite.select("quick") if item.category == "svg"]
+    assert quick == ["svg/pelican-bicycle"]
+    full = {item.probe_id: n for item, n in suite.select("full") if item.category == "svg"}
+    assert full == {pid: 2 for pid in ids}
+
+
+def test_svg_item_requires_prompt():
+    root = Path(settings.data_dir) / "suites" / "svg-bad"
+    root.mkdir(parents=True, exist_ok=True)
+    (root / "suite.yaml").write_text(
+        "name: 坏题\ntiers: {quick: {categories: {svg: {count: all, samples: 1}}}}\n",
+        encoding="utf-8",
+    )
+    (root / "svg.yaml").write_text("items:\n  - id: empty\n    title: 空\n", encoding="utf-8")
+    try:
+        with pytest.raises(SuiteError):
+            get_suite("svg-bad")
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+
+
+SUITE = "svg-only"
+
+
+@pytest.fixture
+def svg_suite():
+    root = Path(settings.data_dir) / "suites" / SUITE
+    root.mkdir(parents=True, exist_ok=True)
+    shutil.copy(BUILTIN_DIR / "default" / "svg.yaml", root / "svg.yaml")
+    (root / "suite.yaml").write_text(
+        "name: 只画图\ntiers:\n  full:\n    categories:\n      svg: {count: all, samples: 1}\n",
+        encoding="utf-8",
+    )
+    yield
+    shutil.rmtree(root, ignore_errors=True)
+
+
+def drawer(svg: str):
+    def respond(body: dict):
+        usage = {"prompt_tokens": 30, "completion_tokens": 200}
+        return 200, openai_stream(f"```svg\n{svg}\n```", model=body["model"], usage=usage)
+
+    return respond
+
+
+async def test_gallery_in_report(admin_client, session, svg_suite):
+    ids = await setup_channels(admin_client)
+    resp = await create(admin_client, [ids["target"]], suite_id=SUITE, tier="full")
+    assert resp.status_code == 201, resp.text
+    batch_id = resp.json()["batch_id"]
+    router = RelayRouter(
+        {
+            REF_HOST: FakeTextRelay(responder=drawer(CIRCLE)),
+            TARGET_HOST: FakeTextRelay(responder=drawer("<svg><rect></svg>")),
+        }
+    )
+    await run_all(router, session)
+    # 画图题给了足够的输出长度和「只输出 SVG」的系统提示
+    body = router.relays[REF_HOST].bodies()[0]
+    assert body["max_tokens"] == 8192
+    assert body["messages"][0]["role"] == "system"
+
+    report = (await admin_client.get(f"/api/text/batches/{batch_id}")).json()
+    gallery = report["svg_gallery"]
+    assert [g["probe_id"] for g in gallery] == [
+        "svg/pelican-bicycle",
+        "svg/capybara-scooter",
+        "svg/octopus-piano",
+    ]
+    first = gallery[0]
+    assert first["title"] == "鹈鹕骑自行车"
+    assert first["prompt"] == "Generate an SVG of a pelican riding a bicycle"
+    # 参照排在最前
+    assert [e["channel"] for e in first["entries"]] == [str(ids["ref"]), str(ids["target"])]
+    ref, target = first["entries"]
+    assert ref["valid"] is True and ref["svg"].startswith("<svg")
+    assert target["valid"] is False and target["error"] == "invalid_xml" and target["svg"] is None
+    # 不计入能力分
+    assert report["comparison"] == {}
+    for channel in report["channels"]:
+        assert "svg" not in channel

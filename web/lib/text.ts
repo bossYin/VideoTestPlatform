@@ -159,6 +159,38 @@ export type CategoryComparison = {
   pairs: (Paired & { a: string; b: string })[];
 };
 
+export type SvgEntry = {
+  channel: string;
+  sample_idx: number;
+  status: string;
+  valid: boolean | null;
+  // 清洗过的 SVG；用 <img> 显示，不执行脚本
+  svg: string | null;
+  error: string | null;
+  completion_tokens: number | null;
+  latency_ms: number | null;
+};
+
+export type SvgGalleryItem = {
+  probe_id: string;
+  title: string;
+  prompt: string;
+  entries: SvgEntry[];
+};
+
+export const SVG_ERROR_LABELS: Record<string, string> = {
+  truncated: "输出到上限被截断，图没画完",
+  no_svg: "回答里没有 SVG",
+  invalid_xml: "SVG 代码有语法错误，画不出来",
+  not_svg: "回答的不是 SVG",
+  doctype: "含 DTD 声明，已拒绝",
+  too_large: "图太大，已拒绝",
+};
+
+export function svgDataUrl(svg: string): string {
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+}
+
 export const SCORE_CATEGORIES = ["code", "tools", "long_context"] as const;
 
 // 和后端 stats.describe 同样的写法
@@ -234,6 +266,8 @@ export type TextReport = {
   calibration: Calibration | null;
   // 各类别的排名、梯队和两两比较；批次结束后才有
   comparison: Record<string, CategoryComparison> | null;
+  // SVG 画廊（鹈鹕测试），按题分组，参照排在最前
+  svg_gallery?: SvgGalleryItem[];
 };
 
 export const CATEGORY_LABELS: Record<string, string> = {

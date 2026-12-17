@@ -1,0 +1,19 @@
+# SVG 绘图题，即鹈鹕测试（docs/11 · 11.5 第 5 类）。格式说明见 app/textbench/probes/svg.py。
+# 只给人看，不计入能力分。第一道沿用网上流传的原题，原样保留英文，方便和公开的作品对照；
+# 后两道是自己出的，模型不可能在训练数据里见过标准答案。
+items:
+  - id: pelican-bicycle
+    title: 鹈鹕骑自行车
+    prompt: Generate an SVG of a pelican riding a bicycle
+
+  - id: capybara-scooter
+    title: 水豚骑电动滑板车
+    prompt: >-
+      用 SVG 画一只水豚站在电动滑板车上，沿着湖边的小路往右前进。
+      水豚头上顶着一个橘子，滑板车的车把上挂着一个小铃铛，远处有一轮落日倒映在湖面上。
+
+  - id: octopus-piano
+    title: 章鱼弹钢琴
+    prompt: >-
+      用 SVG 画一只章鱼坐在三角钢琴前弹琴，八条触手里有四条按在琴键上，一条翻乐谱，
+      一条端着一杯咖啡，其余两条撑在琴凳上。钢琴的黑白键要能看清，旁边漂着几个音符。

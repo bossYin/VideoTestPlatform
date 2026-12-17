@@ -16,6 +16,7 @@ from . import calibrate, perf, scores
 from .probes import code as code_probe
 from .probes import fingerprint, get_probe
 from .probes import long_context as long_probe
+from .probes import svg as svg_probe
 from .probes import tools as tools_probe
 from .probes.base import request_to_json
 from .suite import CALIBRATE_TIER, SuiteError, get_suite
@@ -251,6 +252,21 @@ def _suite_items(batch: Batch, category: str) -> dict[str, dict[str, Any]]:
     return {item.probe_id: item.data for item in suite.items.get(category, [])}
 
 
+def _svg_gallery(batch: Batch, channels: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """SVG 画廊（鹈鹕测试）：按题分组，参照通道排在最前。"""
+    entries = [
+        {"key": str(c["provider_model_id"]), "jobs": [j for j in c["_rows"] if j.category == "svg"]}
+        for c in sorted(channels, key=lambda c: not c["is_reference"])
+    ]
+    if not any(e["jobs"] for e in entries):
+        return []
+    try:
+        items = get_suite(batch.suite_id or "").items.get("svg", [])
+    except SuiteError:
+        items = []
+    return svg_probe.gallery(items, entries)
+
+
 async def batch_report(session: AsyncSession, batch: Batch) -> dict[str, Any]:
     jobs = list(
         (
@@ -355,6 +371,7 @@ async def batch_report(session: AsyncSession, batch: Batch) -> dict[str, Any]:
             perf.compare_usage(channel["perf"], compare_with["perf"]) if compare_with else None
         )
 
+    svg_gallery = _svg_gallery(batch, channels)
     for channel in channels:
         channel.pop("_rows")
         channel.pop("_model")
@@ -390,6 +407,7 @@ async def batch_report(session: AsyncSession, batch: Batch) -> dict[str, Any]:
         "channels": channels,
         "calibration": calibration,
         "comparison": comparison,
+        "svg_gallery": svg_gallery,
     }
 
 

@@ -15,6 +15,9 @@ import {
   flipPaired,
   Paired,
   SCORE_CATEGORIES,
+  SVG_ERROR_LABELS,
+  SvgGalleryItem,
+  svgDataUrl,
   DIFFICULTY_LABELS,
   fmt,
   LEVEL_LABELS,
@@ -339,6 +342,144 @@ function ComparisonCard({ report }: { report: TextReport }) {
           ) : null}
         </>
       )}
+    </div>
+  );
+}
+
+// 用 data: URL 的 <img> 显示 SVG：浏览器不会执行里面的脚本，也不加载外部资源
+function SvgImage(props: React.ImgHTMLAttributes<HTMLImageElement>) {
+  // eslint-disable-next-line @next/next/no-img-element -- data: URL 不需要也不能走 next/image 优化
+  return <img {...props} />;
+}
+
+function SvgGallery({ items, channels }: { items: SvgGalleryItem[]; channels: Channel[] }) {
+  const [active, setActive] = useState(0);
+  const [zoom, setZoom] = useState<{ src: string; label: string } | null>(null);
+  if (items.length === 0) return null;
+  const item = items[Math.min(active, items.length - 1)];
+  const byKey = new Map(channels.map((c) => [String(c.provider_model_id), c]));
+  const multiSample = item.entries.some((e) => e.sample_idx > 0);
+  return (
+    <div className="card flush" style={{ marginBottom: 16 }}>
+      <div style={{ padding: "18px 20px 6px" }}>
+        <h2 className="section-title">SVG 画廊（鹈鹕测试）</h2>
+        <div className="card-desc" style={{ margin: 0 }}>
+          同一道题各通道画的图并排放在一起，直观看出模型差距；只给人看，不计入能力分。点图可以放大
+        </div>
+        {items.length > 1 ? (
+          <div className="chip-row" style={{ marginTop: 10 }}>
+            {items.map((g, i) => (
+              <button
+                key={g.probe_id}
+                type="button"
+                className={`chip${g.probe_id === item.probe_id ? " active" : ""}`}
+                onClick={() => setActive(i)}
+              >
+                {g.title}
+              </button>
+            ))}
+          </div>
+        ) : null}
+        {item.prompt ? (
+          <div className="muted" style={{ marginTop: 10, fontSize: 13, whiteSpace: "pre-wrap" }}>
+            题目：{item.prompt}
+          </div>
+        ) : null}
+      </div>
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns: "repeat(auto-fill, minmax(240px, 1fr))",
+          gap: 14,
+          padding: "12px 20px 20px",
+        }}
+      >
+        {item.entries.map((e) => {
+          const c = byKey.get(e.channel);
+          const label = c ? `${c.provider_name} / ${c.alias}` : e.channel;
+          const finished = e.status === "succeeded" || e.status === "failed" || e.status === "cancelled";
+          return (
+            <figure
+              key={`${e.channel}-${e.sample_idx}`}
+              style={{ margin: 0, border: "1px solid var(--border)", borderRadius: 10, overflow: "hidden" }}
+            >
+              <div
+                style={{
+                  aspectRatio: "1 / 1",
+                  background: "#fff",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  borderBottom: "1px solid var(--border)",
+                }}
+              >
+                {e.svg ? (
+                  <SvgImage
+                    src={svgDataUrl(e.svg)}
+                    alt={`${label} 画的${item.title}`}
+                    style={{ width: "100%", height: "100%", objectFit: "contain", cursor: "zoom-in" }}
+                    onClick={() => setZoom({ src: svgDataUrl(e.svg as string), label })}
+                  />
+                ) : (
+                  <span className="muted" style={{ padding: 16, textAlign: "center", fontSize: 13 }}>
+                    {!finished
+                      ? "生成中…"
+                      : e.status === "failed"
+                        ? `调用失败${e.error ? `（${e.error}）` : ""}`
+                        : e.status === "cancelled"
+                          ? "已取消"
+                          : SVG_ERROR_LABELS[e.error || ""] || "没有画出图"}
+                  </span>
+                )}
+              </div>
+              <figcaption style={{ padding: "8px 10px", fontSize: 13 }}>
+                <div style={{ fontWeight: 600, display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+                  {label}
+                  {c?.is_reference ? <span className="badge badge-ok">参照</span> : null}
+                  {multiSample ? <span className="muted">第 {e.sample_idx + 1} 次</span> : null}
+                </div>
+                <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>
+                  {e.completion_tokens != null ? `${e.completion_tokens} 个输出 token` : ""}
+                  {e.completion_tokens != null && e.latency_ms != null ? " · " : ""}
+                  {e.latency_ms != null ? `${(e.latency_ms / 1000).toFixed(1)} 秒` : ""}
+                </div>
+              </figcaption>
+            </figure>
+          );
+        })}
+      </div>
+      {zoom ? (
+        <div
+          role="dialog"
+          aria-label={zoom.label}
+          onClick={() => setZoom(null)}
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(0,0,0,.6)",
+            zIndex: 100,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 10,
+            cursor: "zoom-out",
+          }}
+        >
+          <SvgImage
+            src={zoom.src}
+            alt={zoom.label}
+            style={{
+              background: "#fff",
+              borderRadius: 10,
+              width: "min(80vw, 80vh)",
+              height: "min(80vw, 80vh)",
+              objectFit: "contain",
+            }}
+          />
+          <div style={{ color: "#fff", fontWeight: 600 }}>{zoom.label}</div>
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -823,6 +964,7 @@ export default function TextReportPage() {
           {report.calibration ? null : <CodeScoreTable channels={report.channels} />}
           {report.calibration ? null : <ToolsScoreTable channels={report.channels} />}
           {report.calibration ? null : <LongContextTable channels={report.channels} />}
+          <SvgGallery items={report.svg_gallery || []} channels={report.channels} />
 
           {report.channels.some((c) => c.fingerprint) ? (
             <div className="card flush" style={{ marginBottom: 16 }}>

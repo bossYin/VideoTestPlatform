@@ -91,12 +91,16 @@ async def list_targets(session: AsyncSession) -> list[dict[str, Any]]:
     return result
 
 
+# 费用预估里每次调用最多按这么多输出 token 算：代码题的 max_tokens 留了很大余量，按一半估会偏高很多
+ESTIMATE_MAX_OUTPUT = 2000
+
+
 def _estimate_tokens(request: dict[str, Any]) -> tuple[int, int]:
-    """粗略估算：输入按字符数，输出按 max_tokens 的一半。只用于费用预估。"""
+    """粗略估算：输入按字符数，输出按 max_tokens 的一半（不超过 ESTIMATE_MAX_OUTPUT）。只用于费用预估。"""
     text = request.get("system", "") + "".join(
         str(m.get("content") or "") for m in request.get("messages") or []
     )
-    return len(text), int(request.get("max_tokens") or 0) // 2
+    return len(text), min(int(request.get("max_tokens") or 0) // 2, ESTIMATE_MAX_OUTPUT)
 
 
 async def create_text_batch(

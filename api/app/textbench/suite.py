@@ -93,12 +93,27 @@ class Suite:
             items = self.items.get(category) or []
             if plan is None or not items:
                 continue
-            picked = items if plan.count is None else items[: plan.count]
+            picked = items if plan.count is None else _spread(items, plan.count)
             if tier_key == CALIBRATE_TIER:
                 chosen.extend((item, plan.samples) for item in picked)
             else:
                 chosen.extend((item, item.samples or plan.samples) for item in picked)
         return chosen
+
+
+def _spread(items: list[ProbeItem], count: int) -> list[ProbeItem]:
+    """抽一部分题时按题型轮流取，保证快速档也覆盖各种题型；同一题型内保持文件里的顺序。"""
+    groups: dict[Any, list[ProbeItem]] = {}
+    for item in items:
+        groups.setdefault(item.data.get("type"), []).append(item)
+    picked: list[ProbeItem] = []
+    queues = list(groups.values())
+    while len(picked) < count and any(queues):
+        for queue in queues:
+            if queue and len(picked) < count:
+                picked.append(queue.pop(0))
+    order = {id(item): i for i, item in enumerate(items)}
+    return sorted(picked, key=lambda item: order[id(item)])
 
 
 def suite_version(root: Path) -> str:

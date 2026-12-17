@@ -209,6 +209,8 @@ def test_quick_and_full_tiers_include_code():
     quick = [(i, n) for i, n in DEFAULT.select("quick") if i.category == "code"]
     full = [(i, n) for i, n in DEFAULT.select("full") if i.category == "code"]
     assert len(quick) == 5 and all(n == 2 for _, n in quick)
+    # 快速档按题型轮流抽，5 道题覆盖全部 5 种题型
+    assert {i.data["type"] for i, _ in quick} == set(TYPES)
     assert len(full) == len(CODE_ITEMS) and all(n == 4 for _, n in full)
 
 

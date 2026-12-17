@@ -883,6 +883,17 @@ export default function TextReportPage() {
       </div>
 
       {error ? <div className="alert alert-error">{error}</div> : null}
+      {report
+        ? report.channels
+            .filter((c) => c.reasoning_unflagged)
+            .map((c) => (
+              <div key={c.provider_model_id} className="alert alert-warn">
+                {c.provider_name} / {c.alias} 返回了思考过程，但在设置里没勾「支持思考」，输出上限是按普通模型给的
+                {c.capped_jobs ? `，有 ${c.capped_jobs} 次回答被上限截断` : ""}。到 <Link href="/settings">设置</Link>{" "}
+                里给这个模型勾上「支持思考」后重跑，思考模型的上限会放宽到 32768。
+              </div>
+            ))
+        : null}
 
       {!report ? (
         <div className="loading">

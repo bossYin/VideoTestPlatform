@@ -19,12 +19,12 @@ from typing import Any
 from ..adapters.base import ChatRequest, ChatResult
 from ..executor import ExecResult, get_executor, run_async
 from ..suite import ProbeItem
-from .base import ModelInfo, simple_request
+from .base import ModelInfo, output_budget, simple_request
 
 CATEGORY = "code"
 TYPES = ("spec", "bugfix", "modify", "algo", "stdlib")
 DIFFICULTIES = ("easy", "medium", "hard")
-# 思考模型的思考 token 也算在 max_tokens 里，给足余量，避免代码写到一半被截断
+# 普通模型的上限；思考模型见 base.REASONING_MAX_TOKENS
 CODE_MAX_TOKENS = 8192
 MAX_STORED_CODE = 20000
 INSTRUCTION = (
@@ -120,7 +120,9 @@ class CodeProbe:
             data={**item.data, "prompt": str(item.data["prompt"]).rstrip() + INSTRUCTION},
         )
         return simple_request(
-            prompted, model, max_tokens=item.data.get("max_tokens") or CODE_MAX_TOKENS
+            prompted,
+            model,
+            max_tokens=output_budget(model, item.data.get("max_tokens") or CODE_MAX_TOKENS),
         )
 
     def _prepare(self, item: ProbeItem, result: ChatResult) -> tuple[str, str]:

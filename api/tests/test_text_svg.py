@@ -189,6 +189,9 @@ async def test_draw_tier_writes_no_scores(admin_client, session):
     report = (await admin_client.get(f"/api/text/batches/{batch_id}")).json()
     assert report["status"] == "done"
     assert len(report["svg_gallery"]) == 3
+    assert all(
+        c["reasoning_unflagged"] is False and c["capped_jobs"] == 0 for c in report["channels"]
+    )
     assert all(c["verdict"] is None for c in report["channels"])
     rows = (await session.scalars(select(TextScore).where(TextScore.batch_id == batch_id))).all()
     assert rows == []
@@ -204,3 +207,54 @@ async def test_draw_tier_writes_no_scores(admin_client, session):
     assert len(drawn["items"][0]["entries"]) == 2
     empty = (await admin_client.get("/api/text/leaderboard/drawings?suite_id=nothing")).json()
     assert empty == {"channels": [], "items": []}
+
+
+def test_reasoning_budget_and_exhausted_error():
+    from dataclasses import dataclass
+
+    from app.textbench.probes.base import REASONING_MAX_TOKENS
+    from app.textbench.probes.svg import DEFAULT_MAX_TOKENS
+
+    @dataclass
+    class Model:
+        upstream_model: str = "m"
+        supports_tools: bool = True
+        supports_reasoning: bool = False
+        context_window: int | None = None
+
+    item = get_suite("default").items["svg"][0]
+    probe = SvgProbe()
+    assert probe.build(item, Model()).max_tokens == DEFAULT_MAX_TOKENS
+    assert probe.build(item, Model(supports_reasoning=True)).max_tokens == REASONING_MAX_TOKENS
+    # 输出上限全用在思考上，正文为空
+    thought = ChatResult(content="", reasoning="想了很久……", finish_reason="length")
+    assert probe.grade(item, thought)[1]["error"] == "reasoning_exhausted"
+    cut = ChatResult(content="<svg><rect", finish_reason="length")
+    assert probe.grade(item, cut)[1]["error"] == "truncated"
+
+
+async def test_report_flags_unticked_thinking_model(admin_client, session):
+    ids = await setup_channels(admin_client)
+    resp = await create(admin_client, [ids["target"], ids["ref"]], suite_id="default", tier="draw")
+    batch_id = resp.json()["batch_id"]
+
+    def thinker(body: dict):
+        usage = {"prompt_tokens": 30, "completion_tokens": body["max_tokens"]}
+        return 200, openai_stream(
+            "", reasoning="想" * 50, finish="length", model=body["model"], usage=usage
+        )
+
+    router = RelayRouter(
+        {
+            REF_HOST: FakeTextRelay(responder=drawer(CIRCLE)),
+            TARGET_HOST: FakeTextRelay(responder=thinker),
+        }
+    )
+    await run_all(router, session)
+    report = (await admin_client.get(f"/api/text/batches/{batch_id}")).json()
+    target = next(c for c in report["channels"] if c["provider_model_id"] == ids["target"])
+    assert target["reasoning_unflagged"] is True and target["capped_jobs"] == 3
+    entry = next(
+        e for e in report["svg_gallery"][0]["entries"] if e["channel"] == str(ids["target"])
+    )
+    assert entry["error"] == "reasoning_exhausted"

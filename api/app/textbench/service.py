@@ -334,6 +334,11 @@ async def batch_report(session: AsyncSession, batch: Batch) -> dict[str, Any]:
                 "perf": perf.summarize(
                     [_call_stat(j) for j in rows], model.price_input, model.price_output
                 ),
+                # 上游返回了思考，但模型没勾「支持思考」：输出上限按普通模型给，容易被思考吃光
+                "reasoning_unflagged": not model.supports_reasoning
+                and any(j.reasoning or (j.usage_json or {}).get("reasoning_tokens") for j in rows),
+                # 输出到上限被截断的回答数
+                "capped_jobs": sum(1 for j in rows if j.finish_reason == "length"),
                 "_rows": rows,
                 "_model": model,
             }

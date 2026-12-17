@@ -191,6 +191,7 @@ export type SvgGalleryItem = {
 
 export const SVG_ERROR_LABELS: Record<string, string> = {
   truncated: "输出到上限被截断，图没画完",
+  reasoning_exhausted: "思考用完了输出上限，没来得及画",
   no_svg: "回答里没有 SVG",
   invalid_xml: "SVG 代码有语法错误，画不出来",
   not_svg: "回答的不是 SVG",
@@ -242,6 +243,10 @@ export type Calibration = {
 };
 
 export type Channel = {
+  // 上游返回了思考，但模型没勾「支持思考」，输出上限按普通模型给
+  reasoning_unflagged?: boolean;
+  // 输出到上限被截断的回答数
+  capped_jobs?: number;
   provider_model_id: number;
   provider_name: string;
   alias: string;

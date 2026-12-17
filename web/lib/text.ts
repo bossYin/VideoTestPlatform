@@ -46,7 +46,12 @@ export type TextBatchItem = {
 
 export type Part = { status: string; note: string; [key: string]: unknown };
 
-export type TokenizerRow = { probe_id: string; target: number; reference?: number; diff?: number };
+export type TokenizerRow = {
+  probe_id: string;
+  target: number;
+  reference?: number;
+  diff?: number;
+};
 
 export type Fingerprint = {
   level: "ok" | "info" | "warn" | "bad";
@@ -71,6 +76,44 @@ export type Perf = {
   cost: number;
 };
 
+export type CodeItem = {
+  probe_id: string;
+  type: string | null;
+  difficulty: string | null;
+  samples: number;
+  rate: number | null;
+};
+
+export type CodeSummary = {
+  score: number | null;
+  items_graded: number;
+  items_total: number;
+  samples: number;
+  by_type: Record<string, number>;
+  by_difficulty: Record<string, number>;
+  statuses: Record<string, number>;
+  truncated: number;
+  items: CodeItem[];
+};
+
+export type CalibrationItem = {
+  probe_id: string;
+  type: string | null;
+  difficulty: string | null;
+  rates: Record<string, number | null>;
+  mean: number | null;
+  spread: number | null;
+  stdev: number | null;
+  verdict: string;
+};
+
+export type Calibration = {
+  thresholds: { easy: number; hard: number; min_spread: number };
+  channels: { key: string; label: string; mean: number | null }[];
+  items: CalibrationItem[];
+  counts: Record<string, number>;
+};
+
 export type Channel = {
   provider_model_id: number;
   provider_name: string;
@@ -83,8 +126,9 @@ export type Channel = {
   progress: { total: number; [status: string]: number };
   perf: Perf;
   fingerprint?: Fingerprint;
+  code?: CodeSummary;
   compared_with: { label: string; tier: string | null } | null;
-  usage_check: Part & { ratio: number | null } | null;
+  usage_check: (Part & { ratio: number | null }) | null;
 };
 
 export type TextReport = {
@@ -99,6 +143,7 @@ export type TextReport = {
   finished_jobs: number;
   estimated_cost: number | null;
   channels: Channel[];
+  calibration: Calibration | null;
 };
 
 export const CATEGORY_LABELS: Record<string, string> = {
@@ -108,6 +153,62 @@ export const CATEGORY_LABELS: Record<string, string> = {
   long_context: "长上下文",
   svg: "SVG",
 };
+
+export const CODE_TYPE_LABELS: Record<string, string> = {
+  spec: "规格",
+  bugfix: "修 bug",
+  modify: "改代码",
+  algo: "算法",
+  stdlib: "标准库",
+};
+
+export const DIFFICULTY_LABELS: Record<string, string> = {
+  easy: "简单",
+  medium: "中等",
+  hard: "困难",
+};
+
+export const VERDICT_LABELS: Record<string, { label: string; badge: string; note: string }> = {
+  keep: {
+    label: "保留",
+    badge: "badge badge-ok",
+    note: "不同通道差异大，有区分度",
+  },
+  low_spread: {
+    label: "区分度低",
+    badge: "badge badge-warn",
+    note: "通道之间差异小于 30 个百分点",
+  },
+  too_easy: {
+    label: "太简单",
+    badge: "badge badge-pending",
+    note: "所有通道都 ≥ 90%，可删或留作链路检查",
+  },
+  too_hard: {
+    label: "太难",
+    badge: "badge badge-bad",
+    note: "所有通道都 ≤ 10%，先检查题目和测试",
+  },
+  insufficient: {
+    label: "数据不足",
+    badge: "badge badge-pending",
+    note: "有效数据的通道不足 2 个",
+  },
+};
+
+export const CALIBRATE_TIER = "calibrate";
+
+export function tierLabel(tier: string | null): string {
+  if (tier === "full") return "完整档";
+  if (tier === "quick") return "快速档";
+  if (tier === CALIBRATE_TIER) return "校准";
+  return tier || "-";
+}
+
+export function pct(rate: number | null | undefined): string {
+  if (rate === null || rate === undefined) return "-";
+  return Math.round(rate * 100) + "%";
+}
 
 export const TOKENIZER_LABELS: Record<string, string> = {
   match: "一致",

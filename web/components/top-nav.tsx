@@ -35,7 +35,7 @@ export default function TopNav() {
 
   return (
     <aside className="sidebar">
-      <Link href="/workbench" className="sb-brand">
+      <Link href="/leaderboard" className="sb-brand">
         <span className="sb-logo">
           <IconFilm size={18} />
         </span>
@@ -45,22 +45,10 @@ export default function TopNav() {
         </span>
       </Link>
 
-      <Link href="/workbench" className="sb-cta">
+      <Link href="/text/new" className="sb-cta">
         <IconPlus size={16} />
-        新建测试
+        新建测评
       </Link>
-
-      <div className="sb-label">视频生成</div>
-      <nav className="sb-nav">
-        <Link href="/workbench" className={"sb-link" + (pathname === "/workbench" ? " active" : "")}>
-          <IconSpark size={17} />
-          <span>新建测试</span>
-        </Link>
-        <Link href="/runs" className={"sb-link" + (batchesActive ? " active" : "")}>
-          <IconLayers size={17} />
-          <span>历史批次</span>
-        </Link>
-      </nav>
 
       <div className="sb-label">代码生成</div>
       <nav className="sb-nav">
@@ -71,6 +59,18 @@ export default function TopNav() {
         <Link href="/text" className={"sb-link" + (textActive ? " active" : "")}>
           <IconBook size={17} />
           <span>模型测评</span>
+        </Link>
+      </nav>
+
+      <div className="sb-label">视频生成</div>
+      <nav className="sb-nav">
+        <Link href="/workbench" className={"sb-link" + (pathname === "/workbench" ? " active" : "")}>
+          <IconSpark size={17} />
+          <span>新建测试</span>
+        </Link>
+        <Link href="/runs" className={"sb-link" + (batchesActive ? " active" : "")}>
+          <IconLayers size={17} />
+          <span>历史批次</span>
         </Link>
       </nav>
 

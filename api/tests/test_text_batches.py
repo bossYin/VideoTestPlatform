@@ -122,7 +122,7 @@ async def test_suites_endpoint(admin_client):
     suites = (await admin_client.get("/api/text/suites")).json()
     default = next(s for s in suites if s["id"] == "default")
     assert default["builtin"] is True
-    assert {t["key"] for t in default["tiers"]} == {"quick", "full", "calibrate"}
+    assert {t["key"] for t in default["tiers"]} == {"quick", "full", "draw", "calibrate"}
 
 
 async def test_batch_runs_only_selected_channels(admin_client):

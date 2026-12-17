@@ -15,11 +15,10 @@ import {
   flipPaired,
   Paired,
   SCORE_CATEGORIES,
-  SVG_ERROR_LABELS,
   VERDICT_STYLE,
+  DRAW_TIER,
   daysAgo,
   SvgGalleryItem,
-  svgDataUrl,
   DIFFICULTY_LABELS,
   fmt,
   LEVEL_LABELS,
@@ -36,6 +35,7 @@ import {
   TOKENIZER_LABELS,
   VERDICT_LABELS,
 } from "../../../lib/text";
+import { SvgPicture, SvgZoom, SvgZoomTarget } from "../../../components/svg-view";
 import { IconArrowLeft, IconStop } from "../../../components/icons";
 
 // 进度页用轮询而不是 SSE：模型调用很快，3 秒刷新一次足够，实现也更简单
@@ -225,7 +225,7 @@ function PairedShort({ p }: { p: Paired | null | undefined }) {
 function VerdictCard({ report }: { report: TextReport }) {
   const done = report.status === "done" || report.status === "partial";
   const targets = report.channels.filter((c) => !c.is_reference);
-  if (!done || report.calibration || targets.length === 0) return null;
+  if (!done || report.calibration || report.tier === DRAW_TIER || targets.length === 0) return null;
   return (
     <div className="card flush" style={{ marginBottom: 16 }}>
       <div style={{ padding: "18px 20px 6px" }}>
@@ -409,14 +409,9 @@ function ComparisonCard({ report }: { report: TextReport }) {
 }
 
 // 用 data: URL 的 <img> 显示 SVG：浏览器不会执行里面的脚本，也不加载外部资源
-function SvgImage({ alt, ...props }: React.ImgHTMLAttributes<HTMLImageElement>) {
-  // eslint-disable-next-line @next/next/no-img-element -- data: URL 不需要也不能走 next/image 优化
-  return <img alt={alt ?? ""} {...props} />;
-}
-
 function SvgGallery({ items, channels }: { items: SvgGalleryItem[]; channels: Channel[] }) {
   const [active, setActive] = useState(0);
-  const [zoom, setZoom] = useState<{ src: string; label: string } | null>(null);
+  const [zoom, setZoom] = useState<SvgZoomTarget | null>(null);
   if (items.length === 0) return null;
   const item = items[Math.min(active, items.length - 1)];
   const byKey = new Map(channels.map((c) => [String(c.provider_model_id), c]));
@@ -459,41 +454,12 @@ function SvgGallery({ items, channels }: { items: SvgGalleryItem[]; channels: Ch
         {item.entries.map((e) => {
           const c = byKey.get(e.channel);
           const label = c ? `${c.provider_name} / ${c.alias}` : e.channel;
-          const finished = e.status === "succeeded" || e.status === "failed" || e.status === "cancelled";
           return (
             <figure
               key={`${e.channel}-${e.sample_idx}`}
               style={{ margin: 0, border: "1px solid var(--border)", borderRadius: 10, overflow: "hidden" }}
             >
-              <div
-                style={{
-                  aspectRatio: "1 / 1",
-                  background: "#fff",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  borderBottom: "1px solid var(--border)",
-                }}
-              >
-                {e.svg ? (
-                  <SvgImage
-                    src={svgDataUrl(e.svg)}
-                    alt={`${label} 画的${item.title}`}
-                    style={{ width: "100%", height: "100%", objectFit: "contain", cursor: "zoom-in" }}
-                    onClick={() => setZoom({ src: svgDataUrl(e.svg as string), label })}
-                  />
-                ) : (
-                  <span className="muted" style={{ padding: 16, textAlign: "center", fontSize: 13 }}>
-                    {!finished
-                      ? "生成中…"
-                      : e.status === "failed"
-                        ? `调用失败${e.error ? `（${e.error}）` : ""}`
-                        : e.status === "cancelled"
-                          ? "已取消"
-                          : SVG_ERROR_LABELS[e.error || ""] || "没有画出图"}
-                  </span>
-                )}
-              </div>
+              <SvgPicture entry={e} label={`${label} 画的${item.title}`} onZoom={setZoom} />
               <figcaption style={{ padding: "8px 10px", fontSize: 13 }}>
                 <div style={{ fontWeight: 600, display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
                   {label}
@@ -510,38 +476,7 @@ function SvgGallery({ items, channels }: { items: SvgGalleryItem[]; channels: Ch
           );
         })}
       </div>
-      {zoom ? (
-        <div
-          role="dialog"
-          aria-label={zoom.label}
-          onClick={() => setZoom(null)}
-          style={{
-            position: "fixed",
-            inset: 0,
-            background: "rgba(0,0,0,.6)",
-            zIndex: 100,
-            display: "flex",
-            flexDirection: "column",
-            alignItems: "center",
-            justifyContent: "center",
-            gap: 10,
-            cursor: "zoom-out",
-          }}
-        >
-          <SvgImage
-            src={zoom.src}
-            alt={zoom.label}
-            style={{
-              background: "#fff",
-              borderRadius: 10,
-              width: "min(80vw, 80vh)",
-              height: "min(80vw, 80vh)",
-              objectFit: "contain",
-            }}
-          />
-          <div style={{ color: "#fff", fontWeight: 600 }}>{zoom.label}</div>
-        </div>
-      ) : null}
+      <SvgZoom target={zoom} onClose={() => setZoom(null)} />
     </div>
   );
 }

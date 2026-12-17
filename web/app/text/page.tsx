@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { api, ApiError } from "../../lib/api";
-import { batchStatusBadge, batchStatusLabel, TextBatchItem } from "../../lib/text";
+import { batchStatusBadge, batchStatusLabel, TextBatchItem, tierLabel } from "../../lib/text";
 import { IconBook, IconPlus } from "../../components/icons";
 
 export default function TextBatchesPage() {
@@ -85,7 +85,7 @@ export default function TextBatchesPage() {
                       <span className={batchStatusBadge(item.status)}>{batchStatusLabel(item.status)}</span>
                     </td>
                     <td className="muted">
-                      {item.suite_id} / {item.tier === "full" ? "完整" : "快速"}
+                      {item.suite_id} / {tierLabel(item.tier)}
                     </td>
                     <td className="num">{item.total_jobs}</td>
                     <td>{item.created_by || "-"}</td>

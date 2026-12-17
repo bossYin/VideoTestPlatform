@@ -9,7 +9,7 @@ export default function Home() {
 
   useEffect(() => {
     api<{ user: User }>("/api/auth/me")
-      .then(() => router.replace("/workbench"))
+      .then(() => router.replace("/leaderboard"))
       .catch(() => router.replace("/login"));
   }, [router]);
 

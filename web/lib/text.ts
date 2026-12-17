@@ -296,6 +296,7 @@ export const CATEGORY_LABELS: Record<string, string> = {
   tools: "工具调用",
   long_context: "长上下文",
   svg: "SVG",
+  overall: "综合",
 };
 
 export const CODE_TYPE_LABELS: Record<string, string> = {
@@ -375,11 +376,14 @@ export const VERDICT_LABELS: Record<string, { label: string; badge: string; note
 };
 
 export const CALIBRATE_TIER = "calibrate";
+// 只画 SVG 的档位：不算能力分，不进榜单排名，画的图进榜单的画廊
+export const DRAW_TIER = "draw";
 
 export function tierLabel(tier: string | null): string {
   if (tier === "full") return "完整档";
   if (tier === "quick") return "快速档";
   if (tier === CALIBRATE_TIER) return "校准";
+  if (tier === DRAW_TIER) return "绘图";
   return tier || "-";
 }
 
@@ -480,6 +484,8 @@ export type BoardRow = {
   is_reference: boolean;
   reference_tier: string | null;
   categories: Record<string, BoardCategory>;
+  // 综合分：代码 50%、工具调用 25%、长上下文 25%；缺任何一类时 score 为 null，missing 列出缺的类别
+  composite: { score: number | null; ci: [number, number] | null; items: number; missing: string[] };
   perf: {
     ttft_p50_ms?: number | null;
     speed_p50_tps?: number | null;
@@ -502,6 +508,7 @@ export type Board = {
   version: string | null;
   tier: string;
   versions: { version: string; scores: number; channels: number; latest: string | null }[];
+  weights: Record<string, number>;
   rows: BoardRow[];
   rankings: Record<string, RankRow[]>;
 };
@@ -514,3 +521,25 @@ export type HistoryRow = {
   verdict: string | null;
   verdict_label: string | null;
 };
+
+export type DrawingChannel = {
+  key: string;
+  provider_model_id: number;
+  provider_name: string;
+  alias: string;
+  canonical_model: string;
+  is_reference: boolean;
+  reference_tier: string | null;
+  // 这个标准模型当前的原厂通道（参照，A 级优先）
+  original: boolean;
+  batch_id: string;
+  created_at: string | null;
+};
+
+export type Drawings = { channels: DrawingChannel[]; items: SvgGalleryItem[] };
+
+export function weightsText(weights: Record<string, number>): string {
+  return Object.entries(weights)
+    .map(([c, w]) => `${CATEGORY_LABELS[c] || c} ${Math.round(w * 100)}%`)
+    .join(" + ");
+}

@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { api, ApiError } from "../../../lib/api";
 import {
   CALIBRATE_TIER,
+  DRAW_TIER,
   CATEGORY_LABELS,
   daysAgo,
   STALE_DAYS,
@@ -189,7 +190,9 @@ export default function NewTextBatchPage() {
                   <div className="hint">
                     {calibrating
                       ? "校准：只跑代码题，每题 5 次，不分参照。选 3 到 5 个强弱不同的通道，用来按区分度筛题"
-                      : "快速档用于日常巡检；只有完整档的成绩进榜单"}
+                      : tier === DRAW_TIER
+                        ? "绘图：只画 SVG（鹈鹕骑自行车等 3 道题，每题 2 次），几分钟出图；不算能力分，画的图进榜单的画廊"
+                        : "快速档用于日常巡检；只有完整档的成绩进榜单"}
                   </div>
                 </div>
                 <div className="field full">
@@ -304,7 +307,7 @@ export default function NewTextBatchPage() {
               <h2 className="section-title">预估</h2>
               <div className="muted">通道</div>
               <div className="stat-value">{selected.length}</div>
-              {!calibrating && selectedRefs ? (
+              {!calibrating && tier !== DRAW_TIER && selectedRefs ? (
                 <div className="muted" style={{ marginTop: 4 }}>
                   其中 {selectedRefs} 个参照通道，跑完成为原厂基准
                 </div>

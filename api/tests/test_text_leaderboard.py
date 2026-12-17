@@ -42,11 +42,23 @@ async def test_new_channel_joins_leaderboard(admin_client, session, verdict_suit
     assert tiers[ids["degraded"]] == 2
     assert {tiers[ids[k]] for k in ("official", "normal", "normal2")} == {1}
 
+    # 综合分：这张榜没有代码题，工具调用和长上下文各占一半
+    assert board["weights"] == {"tools": 0.5, "long_context": 0.5}
+    assert official["composite"]["score"] == 100.0 and official["composite"]["missing"] == []
+    assert degraded["composite"]["score"] < official["composite"]["score"]
+    assert degraded["vs_reference"]["overall"]["direction"] == "lower"
+    overall = {int(r["key"]): r for r in board["rankings"]["overall"]}
+    assert overall[ids["degraded"]]["tier"] == 2
+    # 行按综合分从高到低
+    scores = [r["composite"]["score"] for r in board["rows"]]
+    assert scores == sorted(scores, reverse=True)
+
     # 任选两条成绩比较
     a, b = rows[ids["normal"]]["score_id"], rows[ids["degraded"]]["score_id"]
     result = (await admin_client.get(f"/api/text/leaderboard/compare?a={a}&b={b}")).json()
     assert result["categories"]["tools"]["direction"] == "higher"
     assert result["categories"]["tools"]["significant"]
+    assert result["categories"]["overall"]["direction"] == "higher"
     missing = await admin_client.get(f"/api/text/leaderboard/compare?a={a}&b=ts_nope")
     assert missing.status_code == 404
 

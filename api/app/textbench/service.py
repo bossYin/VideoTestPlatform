@@ -19,7 +19,7 @@ from .probes import long_context as long_probe
 from .probes import svg as svg_probe
 from .probes import tools as tools_probe
 from .probes.base import request_to_json
-from .suite import CALIBRATE_TIER, SuiteError, get_suite
+from .suite import CALIBRATE_TIER, DRAW_TIER, SuiteError, get_suite
 
 TIER_ORDER = {"A": 0, "B": 1}
 
@@ -444,7 +444,8 @@ async def batch_report(session: AsyncSession, batch: Batch) -> dict[str, Any]:
             else None
         )
     comparison = scores.comparison(channels) if done else None
-    if done:
+    # 绘图档位只有 SVG，没有能力分，也不写榜单成绩
+    if done and batch.tier != DRAW_TIER:
         if await scores.has_scores(session, batch.id):
             # 结论以批次结束时写入的为准，之后新增的基准不改变旧报告
             saved = await scores.saved_verdicts(session, batch.id)

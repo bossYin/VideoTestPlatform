@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import random
 
+from app.textbench import stats
 from app.textbench.stats import all_pairs, bootstrap_ci, category_score, describe, paired, rank
 
 
@@ -119,3 +120,44 @@ def test_ci_does_not_depend_on_item_order():
     b1 = {**a, "q0": 0.0, "q1": 0.0, "q2": 0.0}
     b2 = {**a, "q7": 0.0, "q8": 0.0, "q9": 0.0}
     assert paired(b1, a) == paired(b2, a)
+
+
+def _rates(n: int, passed: int) -> dict[str, float]:
+    return {f"q{i}": 1.0 if i < passed else 0.0 for i in range(n)}
+
+
+def test_composite_weights_code_half():
+    w = stats.weights_for(["code", "tools", "long_context"])
+    assert w == {"code": 0.5, "tools": 0.25, "long_context": 0.25}
+    # 题库没有长上下文时在剩下的类别里归一
+    assert stats.weights_for(["code", "tools"]) == {"code": 2 / 3, "tools": 1 / 3}
+    data = {"code": _rates(10, 8), "tools": _rates(20, 20), "long_context": _rates(4, 0)}
+    result = stats.composite_score(data, w)
+    # 0.5 × 80 + 0.25 × 100 + 0.25 × 0，按类别加权而不是按题数平均
+    assert result["score"] == 65.0 and result["items"] == 34
+    low, high = result["ci"]
+    assert low <= 65.0 <= high
+    # 同样的数据区间不变
+    assert stats.composite_score(data, w)["ci"] == result["ci"]
+
+
+def test_composite_missing_category():
+    w = stats.weights_for(["code", "tools"])
+    result = stats.composite_score({"code": _rates(10, 5)}, w)
+    assert result["score"] is None and result["missing"] == ["tools"]
+
+
+def test_composite_paired_and_rank():
+    w = stats.weights_for(["code", "tools"])
+    strong = {"code": _rates(10, 10), "tools": _rates(10, 10)}
+    same = {"code": _rates(10, 10), "tools": _rates(10, 10)}
+    weak = {"code": _rates(10, 2), "tools": _rates(10, 10)}
+    assert stats.composite_paired(strong, same, w)["direction"] == "same"
+    result = stats.composite_paired(weak, strong, w)
+    assert result["direction"] == "lower" and result["diff"] == round(-80 * 2 / 3, 1)
+    # 缺一类的通道排在最后，没有梯队
+    rows = stats.rank_composite(
+        [("weak", weak), ("strong", strong), ("same", same), ("half", {"code": _rates(10, 10)})], w
+    )
+    assert [r["key"] for r in rows] == ["same", "strong", "weak", "half"]
+    assert [r["tier"] for r in rows] == [1, 1, 2, None]

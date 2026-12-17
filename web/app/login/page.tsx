@@ -21,7 +21,7 @@ export default function LoginPage() {
         method: "POST",
         body: JSON.stringify({ username, password }),
       });
-      router.replace(data.user.must_change_password ? "/settings?tab=account" : "/workbench");
+      router.replace(data.user.must_change_password ? "/settings?tab=account" : "/leaderboard");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "登录失败");
     } finally {

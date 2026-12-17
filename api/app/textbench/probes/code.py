@@ -152,3 +152,62 @@ class CodeProbe:
             setup=str(item.data.get("setup") or ""),
         )
         return _grade_json(item, result, code, how, run)
+
+
+# ---------------- 报告汇总 ----------------
+
+STATUS_KEYS = ("ok", "error", "timeout", "crash", "no_code")
+
+
+def summarize(rows: list[tuple[str, float | None, dict[str, Any] | None]]) -> dict[str, Any]:
+    """一个通道的代码题汇总。rows：(题目 ID, score, grade_json)，调用失败的 score 为 None。
+
+    得分 = 各题通过率的平均（0 到 100）。置信区间、配对比较在 T5 补上（docs/11 · 11.6）。
+    """
+    by_item: dict[str, list[float]] = {}
+    meta: dict[str, dict[str, Any]] = {}
+    statuses = dict.fromkeys(STATUS_KEYS, 0)
+    truncated = 0
+    for probe_id, score, grade in rows:
+        by_item.setdefault(probe_id, [])
+        if score is None or grade is None:
+            continue
+        by_item[probe_id].append(score)
+        meta.setdefault(
+            probe_id, {"type": grade.get("type"), "difficulty": grade.get("difficulty")}
+        )
+        status = grade.get("status")
+        if status in statuses:
+            statuses[status] += 1
+        truncated += bool(grade.get("truncated"))
+
+    items = []
+    for probe_id, scores in by_item.items():
+        info = meta.get(probe_id, {})
+        items.append(
+            {
+                "probe_id": probe_id,
+                "type": info.get("type"),
+                "difficulty": info.get("difficulty"),
+                "samples": len(scores),
+                "rate": round(sum(scores) / len(scores), 3) if scores else None,
+            }
+        )
+    graded = [i for i in items if i["rate"] is not None]
+
+    def mean_of(group: list[dict[str, Any]]) -> float | None:
+        return round(100 * sum(i["rate"] for i in group) / len(group), 1) if group else None
+
+    by_type = {t: mean_of([i for i in graded if i["type"] == t]) for t in TYPES}
+    by_difficulty = {d: mean_of([i for i in graded if i["difficulty"] == d]) for d in DIFFICULTIES}
+    return {
+        "score": mean_of(graded),
+        "items_graded": len(graded),
+        "items_total": len(items),
+        "samples": sum(i["samples"] for i in items),
+        "by_type": {k: v for k, v in by_type.items() if v is not None},
+        "by_difficulty": {k: v for k, v in by_difficulty.items() if v is not None},
+        "statuses": statuses,
+        "truncated": truncated,
+        "items": items,
+    }

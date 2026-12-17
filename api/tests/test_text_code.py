@@ -15,6 +15,7 @@ from app.textbench.probes.code import (
     CodeProbe,
     extract_code,
     self_check,
+    summarize,
     validate_item,
 )
 from app.textbench.suite import BUILTIN_DIR, ProbeItem, SuiteError, load_suite
@@ -209,3 +210,31 @@ def test_quick_and_full_tiers_include_code():
     full = [(i, n) for i, n in DEFAULT.select("full") if i.category == "code"]
     assert len(quick) == 5 and all(n == 2 for _, n in quick)
     assert len(full) == len(CODE_ITEMS) and all(n == 4 for _, n in full)
+
+
+# ---------------- 报告汇总 ----------------
+
+
+def test_summarize_scores_by_item_type_and_difficulty():
+    spec = {"type": "spec", "difficulty": "easy", "status": "ok"}
+    algo = {"type": "algo", "difficulty": "hard", "status": "ok"}
+    rows = [
+        ("code/a", 1.0, spec),
+        ("code/a", 0.0, {**spec, "status": "timeout"}),
+        ("code/b", 1.0, algo),
+        ("code/b", 1.0, {**algo, "truncated": True}),
+        ("code/c", None, None),
+    ]
+    summary = summarize(rows)
+    assert summary["score"] == 75.0  # (0.5 + 1.0) / 2
+    assert summary["items_graded"] == 2 and summary["items_total"] == 3
+    assert summary["by_type"] == {"spec": 50.0, "algo": 100.0}
+    assert summary["by_difficulty"] == {"easy": 50.0, "hard": 100.0}
+    assert summary["statuses"]["timeout"] == 1 and summary["statuses"]["ok"] == 3
+    assert summary["truncated"] == 1
+    c = next(i for i in summary["items"] if i["probe_id"] == "code/c")
+    assert c["rate"] is None and c["samples"] == 0
+
+
+def test_summarize_empty():
+    assert summarize([])["score"] is None

@@ -13,6 +13,7 @@ from ..core.errors import AppError
 from ..core.security import new_id
 from ..models.orm import Batch, Provider, ProviderModel, TextJob, User
 from . import calibrate, perf
+from .probes import code as code_probe
 from .probes import fingerprint, get_probe
 from .probes.base import request_to_json
 from .suite import CALIBRATE_TIER, SuiteError, get_suite
@@ -282,6 +283,14 @@ async def batch_report(session: AsyncSession, batch: Batch) -> dict[str, Any]:
                 configured_model=channel["upstream_model"],
                 same_protocol=compare_with is None
                 or compare_with["protocol"] == channel["protocol"],
+            )
+        code_rows = [j for j in channel["_rows"] if j.category == "code"]
+        if code_rows:
+            channel["code"] = code_probe.summarize(
+                [
+                    (j.probe_id, j.score if j.status == "succeeded" else None, j.grade_json)
+                    for j in code_rows
+                ]
             )
         channel["compared_with"] = (
             None

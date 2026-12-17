@@ -323,3 +323,8 @@ async def test_code_items_are_graded_in_sandbox(admin_client, session):
     assert sample["extract"] == "block"
     assert sample["passed"] < sample["total"]
     assert re.match(r"def \w+\(", by_ref[True][0].grade_json["code"])
+
+    report = (await admin_client.get(f"/api/text/batches/{batch_id}")).json()
+    scores = {c["provider_model_id"]: c["code"]["score"] for c in report["channels"]}
+    assert scores == {ids["ref"]: 100.0, ids["target"]: 0.0}
+    assert report["channels"][0]["code"]["items_graded"] == 5

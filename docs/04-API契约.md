@@ -322,6 +322,30 @@ data: {}
 ```
 `score` 是各题通过率的平均（0 到 100）；调用失败的不计入。
 
+有工具调用题时多一个 `tools` 字段：
+```json
+"tools": {
+  "score": 66.7, "items_graded": 6, "items_total": 6, "samples": 12,
+  "by_type": {"single": 100.0, "parallel": 0.0, "multi_turn": 0.0, "no_tool": 100.0},
+  "failed_checks": {"format": 2, "tool": 2},
+  "items": [{"probe_id": "tools/track-order", "type": "multi_turn", "samples": 2, "rate": 0.0}]
+}
+```
+`failed_checks` 的键：`format` 没调用或参数不是 JSON / `tool` 工具选错或多调 / `schema` 不符合参数定义 / `args` 参数值不对 / `no_call` 不该调用却调用 / `answer` 最终回答不对。
+
+有长上下文题时多一个 `long_context` 字段：
+```json
+"long_context": {
+  "score": 66.7,
+  "lengths": [{"length": "32k", "target_tokens": 32000, "prompt_tokens": 15000, "ratio": 0.469, "rate": 0.333,
+               "positions": {"start": 0.0, "middle": 0.0, "end": 1.0}, "errors": {}}],
+  "effective": {"length": "8k", "tokens": 8000},
+  "truncation": {"length": "32k", "target_tokens": 32000, "prompt_tokens": 15000, "expected_tokens": 32415, "base_length": "8k"},
+  "max_prompt_tokens": 15000
+}
+```
+`length` 为 `8k` 这样的标签，`max` 表示按模型配置上下文长度测的档位；`truncation` 为 `null` 表示没发现截断；`errors` 是调用失败的错误码和次数。
+
 校准批次的报告多一个 `calibration` 字段（其他批次为 `null`）：
 ```json
 "calibration": {

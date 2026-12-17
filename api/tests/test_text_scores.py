@@ -63,7 +63,9 @@ async def add_twin(client) -> int:
 async def test_ranking_tiers_and_saved_scores(admin_client, session, tools_suite):
     ids = await setup_channels(admin_client)
     twin = await add_twin(admin_client)
-    resp = await create(admin_client, [ids["target"], twin, ids["ref"]], suite_id=SUITE, tier="full")
+    resp = await create(
+        admin_client, [ids["target"], twin, ids["ref"]], suite_id=SUITE, tier="full"
+    )
     assert resp.status_code == 201, resp.text
     batch_id = resp.json()["batch_id"]
     router = RelayRouter(

@@ -246,7 +246,9 @@ async def test_cancel_stops_pending_jobs(admin_client, session):
 async def test_validation_errors(admin_client):
     ids = await setup_channels(admin_client)
     assert (await create(admin_client, [ids["target"]], tier="nope")).status_code == 422
-    assert (await create(admin_client, [ids["target"], ids["ref"]], suite_id="nope")).status_code == 422
+    assert (
+        await create(admin_client, [ids["target"], ids["ref"]], suite_id="nope")
+    ).status_code == 422
     assert (await create(admin_client, [99999])).status_code == 422
     await admin_client.patch(f"/api/models/{ids['target']}", json={"enabled": False})
     resp = await create(admin_client, [ids["target"], ids["ref"]])

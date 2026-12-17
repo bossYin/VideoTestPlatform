@@ -235,7 +235,7 @@ export default function LeaderboardPage() {
       {error ? <div className="alert alert-error">{error}</div> : null}
 
       <div className="card" style={{ marginBottom: 16 }}>
-        <div className="form-grid" style={{ gridTemplateColumns: "repeat(5, minmax(0, 1fr))" }}>
+        <div className="form-grid" style={{ gridTemplateColumns: "repeat(3, minmax(0, 1fr))" }}>
           <div className="field" style={{ marginBottom: 0 }}>
             <label htmlFor="lb-suite">题库</label>
             <select
@@ -283,43 +283,6 @@ export default function LeaderboardPage() {
               <option value="quick">快速档（仅供参考）</option>
             </select>
           </div>
-          <div className="field" style={{ marginBottom: 0 }}>
-            <label htmlFor="lb-model">按模型</label>
-            <select id="lb-model" value={modelFilter} onChange={(e) => setModelFilter(e.target.value)}>
-              <option value="">全部模型</option>
-              {models.map((m) => (
-                <option key={m} value={m}>
-                  {m}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="field" style={{ marginBottom: 0 }}>
-            <label htmlFor="lb-provider">按中转</label>
-            <select id="lb-provider" value={providerFilter} onChange={(e) => setProviderFilter(e.target.value)}>
-              <option value="">全部中转</option>
-              {providers.map(([id, name]) => (
-                <option key={id} value={String(id)}>
-                  {name}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-        <div className="chip-row" style={{ marginTop: 12, alignItems: "center" }}>
-          <span className="muted" style={{ fontSize: 13 }}>
-            排序：
-          </span>
-          {SORTS.map((s) => (
-            <button
-              key={s.key}
-              type="button"
-              className={`chip${sort === s.key ? " active" : ""}`}
-              onClick={() => setSort(s.key)}
-            >
-              {s.label}
-            </button>
-          ))}
         </div>
         {tier !== "full" ? (
           <div className="hint" style={{ color: "var(--warning-text)", marginTop: 10 }}>
@@ -328,8 +291,7 @@ export default function LeaderboardPage() {
         ) : null}
       </div>
 
-      <OriginalsCard board={board} drawings={drawings} onRate={rate} />
-      {rateError ? <div className="alert alert-error">{rateError}</div> : null}
+      <OriginalsCard board={board} drawings={drawings} />
 
       {picked.length === 2 ? (
         <div className="card" style={{ marginBottom: 16 }}>
@@ -350,6 +312,59 @@ export default function LeaderboardPage() {
       ) : null}
 
       <div className="card flush">
+        {board?.rows?.length ? (
+          <div
+            style={{
+              padding: "16px 20px",
+              borderBottom: "1px solid var(--border)",
+              display: "flex",
+              gap: 16,
+              alignItems: "flex-end",
+              flexWrap: "wrap",
+            }}
+          >
+            <h2 className="section-title" style={{ margin: "0 8px 6px 0" }}>
+              综合榜单
+            </h2>
+            <div className="field" style={{ marginBottom: 0, minWidth: 180 }}>
+              <label htmlFor="lb-model">按模型</label>
+              <select id="lb-model" value={modelFilter} onChange={(e) => setModelFilter(e.target.value)}>
+                <option value="">全部模型</option>
+                {models.map((m) => (
+                  <option key={m} value={m}>
+                    {m}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="field" style={{ marginBottom: 0, minWidth: 180 }}>
+              <label htmlFor="lb-provider">按中转</label>
+              <select id="lb-provider" value={providerFilter} onChange={(e) => setProviderFilter(e.target.value)}>
+                <option value="">全部中转</option>
+                {providers.map(([id, name]) => (
+                  <option key={id} value={String(id)}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="chip-row" style={{ alignItems: "center", marginLeft: "auto" }}>
+              <span className="muted" style={{ fontSize: 13 }}>
+                排序：
+              </span>
+              {SORTS.map((s) => (
+                <button
+                  key={s.key}
+                  type="button"
+                  className={`chip${sort === s.key ? " active" : ""}`}
+                  onClick={() => setSort(s.key)}
+                >
+                  {s.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : null}
         {loading ? (
           <div className="loading" style={{ padding: 40, justifyContent: "center" }}>
             <span className="spinner" />
@@ -555,6 +570,11 @@ export default function LeaderboardPage() {
         </div>
       ) : null}
 
+      {rateError ? (
+        <div className="alert alert-error" style={{ marginTop: 16 }}>
+          {rateError}
+        </div>
+      ) : null}
       <RatedGallery drawings={drawings} onRate={rate} />
     </div>
   );

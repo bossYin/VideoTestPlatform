@@ -177,6 +177,7 @@ export function SvgRow({
   label,
   onZoom,
   onRate,
+  maxTileWidth,
 }: {
   items: SvgGalleryItem[];
   channel: string;
@@ -184,6 +185,8 @@ export function SvgRow({
   onZoom?: (target: SvgZoomTarget) => void;
   // 传了就能在图下打分（只有画出来的图能评）
   onRate?: RateFn;
+  // 每张图最宽多少像素；不传则铺满整行
+  maxTileWidth?: number;
 }) {
   const entries = items.map(
     (item) => item.entries.filter((e) => e.channel === channel).sort((a, b) => a.sample_idx - b.sample_idx)[0],
@@ -193,7 +196,13 @@ export function SvgRow({
   for (const e of entries) if (e?.svg) counts.set(svgAspect(e.svg), (counts.get(svgAspect(e.svg)) || 0) + 1);
   const aspect = [...counts.entries()].sort((x, y) => y[1] - x[1])[0]?.[0] ?? 4 / 3;
   return (
-    <div style={{ display: "grid", gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))`, gap: 24 }}>
+    <div
+      style={{
+        display: "grid",
+        gridTemplateColumns: `repeat(${items.length}, minmax(0, ${maxTileWidth ? `${maxTileWidth}px` : "1fr"}))`,
+        gap: 24,
+      }}
+    >
       {items.map((item, i) => {
         const entry = entries[i];
         return (

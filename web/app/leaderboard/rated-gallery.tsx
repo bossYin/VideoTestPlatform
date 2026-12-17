@@ -25,9 +25,9 @@ export function RatedGallery({ drawings, onRate }: { drawings: Drawings | null; 
   return (
     <div className="card flush" style={{ marginTop: 16 }}>
       <div style={{ padding: "18px 20px 6px" }}>
-        <h2 className="section-title">各模型画的图</h2>
+        <h2 className="section-title">SVG 绘图测试（鹈鹕测试）</h2>
         <div className="card-desc" style={{ margin: 0 }}>
-          每个通道最近一次画的图，按人工评分从高到低排（每张图取所有人的平均分，通道分是各张图的平均），没评过的排在最后。
+          各模型画的鹈鹕骑自行车、水豚骑电动滑板车、章鱼弹钢琴（都要求循环动画），每个通道取最近一次画的图，按人工评分从高到低排（每张图取所有人的平均分，通道分是各张图的平均），没评过的排在最后。
           图下点星打 1 到 5 分，再点同一颗撤销；只给人看，不计入能力分
         </div>
       </div>
@@ -57,7 +57,7 @@ export function RatedGallery({ drawings, onRate }: { drawings: Drawings | null; 
                   看这次测评
                 </Link>
               </div>
-              <SvgRow items={items} channel={c.key} label={label} onZoom={setZoom} onRate={onRate} />
+              <SvgRow items={items} channel={c.key} label={label} onZoom={setZoom} onRate={onRate} maxTileWidth={300} />
             </div>
           );
         })}

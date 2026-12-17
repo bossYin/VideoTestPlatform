@@ -47,8 +47,8 @@ def category_check(target: stats.Rates, baseline: stats.Rates) -> dict[str, Any]
     return {**result, "status": status}
 
 
-def _fingerprint_flags(fp: dict[str, Any] | None) -> list[str]:
-    """指纹里不足以单独定性、但值得提示的地方。"""
+def _fingerprint_flags(fp: dict[str, Any] | None, baseline_cache: bool = False) -> list[str]:
+    """指纹里不足以单独定性、但值得提示的地方。原厂自己也总是给出同样回答时，不算缓存。"""
     if not fp:
         return []
     flags = []
@@ -56,7 +56,7 @@ def _fingerprint_flags(fp: dict[str, Any] | None) -> list[str]:
         flags.append("每段输入都多出固定数量的 token，可能被注入了系统提示词")
     if (fp.get("reasoning") or {}).get("status") == "stripped":
         flags.append("参照有思考过程，这个通道没有，可能被去掉了思考")
-    if (fp.get("cache") or {}).get("status") == "suspect":
+    if (fp.get("cache") or {}).get("status") == "suspect" and not baseline_cache:
         flags.append("开放题多次采样的回答完全一样，可能返回了缓存")
     return flags
 
@@ -69,12 +69,14 @@ def decide(
     baseline_label: str,
     fingerprint: dict[str, Any] | None = None,
     truncation: dict[str, Any] | None = None,
+    baseline_cache: bool = False,
 ) -> dict[str, Any]:
     """返回 {verdict, label, level, baseline, categories, evidence}。
 
     target_rates / baseline_rates：各类别每道题的通过率（0 到 1）。
     fingerprint：fingerprint.compare 的结果（和同一参照比较）；没有时不看指纹。
     truncation：长上下文汇总里的 truncation 字段。
+    baseline_cache：原厂基准的开放题回答也完全一样（模型本身就很确定），这时不把相同回答当成缓存。
     """
     if level not in LEVELS:
         raise ValueError(f"未知的参照等级 {level}")
@@ -87,7 +89,7 @@ def decide(
     lower = [c for c, r in categories.items() if r["status"] == "lower"]
     sufficient = [c for c, r in categories.items() if r["status"] != "insufficient"]
     tokenizer = (fingerprint or {}).get("tokenizer") or {}
-    flags = _fingerprint_flags(fingerprint)
+    flags = _fingerprint_flags(fingerprint, baseline_cache)
 
     evidence: list[str] = []
     for c, r in categories.items():

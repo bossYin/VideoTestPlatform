@@ -292,3 +292,17 @@ async def test_reference_in_batch(admin_client, session, verdict_suite):
         for r in await session.scalars(select(TextScore).where(TextScore.batch_id == report["id"]))
     }
     assert rows[ids["degraded"]].verdict_ref_id == rows[ids["official"]].id
+
+
+def test_cache_not_flagged_when_baseline_also_repeats():
+    fp = {"tokenizer": {"status": "match"}, "cache": {"status": "suspect"}}
+    assert run(GOOD, fp=fp)["verdict"] == "suspicious"
+    result = decide(
+        target_rates=GOOD,
+        baseline_rates=GOOD,
+        level="A",
+        baseline_label="原厂",
+        fingerprint=fp,
+        baseline_cache=True,
+    )
+    assert result["verdict"] == "consistent"

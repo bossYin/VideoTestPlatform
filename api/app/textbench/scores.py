@@ -93,6 +93,10 @@ def stored_observations(row: TextScore) -> list[fingerprint.Observation] | None:
     return [fingerprint.Observation(**o) for o in data.get("observations") or []]
 
 
+def _cache_suspect(observations: list[fingerprint.Observation] | None) -> bool:
+    return bool(observations) and fingerprint.check_cache(observations)["status"] == "suspect"
+
+
 async def _latest_scores(
     session: AsyncSession, batch: Batch, canonicals: set[str], *, reference: bool
 ) -> list[tuple[TextScore, ProviderModel, Provider]]:
@@ -143,6 +147,7 @@ async def stored_baselines(
             "created_at": score.created_at.isoformat() if score.created_at else None,
             "protocol": ((score.scores_json or {}).get("fingerprint") or {}).get("protocol"),
             "observations": stored_observations(score),
+            "cache_suspect": _cache_suspect(stored_observations(score)),
             "rates": stored_rates(score),
         }
     for value in found.values():
@@ -187,6 +192,7 @@ async def judge(
                 baseline_label=baseline["label"],
                 fingerprint=channel.get("fingerprint"),
                 truncation=truncation,
+                baseline_cache=bool(baseline.get("cache_suspect")),
             )
             continue
         others = await cross_rates(

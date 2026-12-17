@@ -429,6 +429,8 @@ async def batch_report(session: AsyncSession, batch: Batch) -> dict[str, Any]:
             "label": f"{ref['provider_name']} / {ref['alias']}",
             "tier": ref["reference_tier"] or "C",
             "rates": scores.channel_rates(ref),
+            "cache_suspect": ((ref.get("fingerprint") or {}).get("cache") or {}).get("status")
+            == "suspect",
         }
 
     # 能力分的置信区间随时可算；排名、配对比较和真伪结论要重抽样，批次结束后才算（进度页每 3 秒轮询一次）

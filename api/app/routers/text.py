@@ -163,6 +163,15 @@ async def compare_scores(
     return await leaderboard.compare(session, a, b)
 
 
+@router.get("/leaderboard/drawings")
+async def leaderboard_drawings(
+    suite_id: str = Query(default="default", min_length=1, max_length=64),
+    _user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> dict:
+    return await leaderboard.drawings(session, suite_id=suite_id)
+
+
 @router.get("/leaderboard/history")
 async def score_history(
     provider_model_id: int,

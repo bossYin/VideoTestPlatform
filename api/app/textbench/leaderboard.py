@@ -15,9 +15,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..adapters.registry import protocol_info
 from ..core.errors import AppError
-from ..models.orm import Provider, ProviderModel, TextScore
+from ..models.orm import Batch, Provider, ProviderModel, TextJob, TextScore
 from . import stats
+from .probes import svg as svg_probe
 from .scores import CATEGORIES, stored_rates
+from .suite import SuiteError, get_suite
 
 # 成绩超过这么久标灰，提示可能已经过时
 STALE_DAYS = 30
@@ -248,3 +250,80 @@ async def history(
         }
         for r in rows
     ]
+
+
+async def drawings(session: AsyncSession, *, suite_id: str) -> dict[str, Any]:
+    """榜单的画廊：每个通道最近一次画的 SVG（任何档位都算，包括只画图的「绘图」档）。
+
+    返回 {"channels": [通道信息], "items": 画廊（按题分组，同报告里的 svg_gallery）}。
+    channels 里标出每个标准模型当前的原厂通道（参照，A 级优先），榜单顶部用它。
+    """
+    finished = await session.execute(
+        select(TextJob.provider_model_id, TextJob.batch_id, func.max(Batch.created_at))
+        .join(Batch, TextJob.batch_id == Batch.id)
+        .where(
+            Batch.suite_id == suite_id,
+            TextJob.category == "svg",
+            TextJob.status.in_(("succeeded", "failed")),
+        )
+        .group_by(TextJob.provider_model_id, TextJob.batch_id)
+    )
+    # 每个通道取最近的一个批次
+    latest: dict[int, tuple[str, datetime | None]] = {}
+    for model_id, batch_id, created in finished.all():
+        current = latest.get(model_id)
+        if current is None or (created and (current[1] is None or created > current[1])):
+            latest[model_id] = (batch_id, created)
+    if not latest:
+        return {"channels": [], "items": []}
+
+    pairs = await session.execute(
+        select(ProviderModel, Provider)
+        .join(Provider, ProviderModel.provider_id == Provider.id)
+        .where(ProviderModel.id.in_(latest))
+    )
+    info = {m.id: (m, p) for m, p in pairs.all()}
+    jobs = await session.scalars(
+        select(TextJob).where(
+            TextJob.category == "svg",
+            TextJob.batch_id.in_({b for b, _ in latest.values()}),
+            TextJob.provider_model_id.in_(latest),
+        )
+    )
+    by_model: dict[int, list[TextJob]] = defaultdict(list)
+    for job in jobs:
+        if latest[job.provider_model_id][0] == job.batch_id:
+            by_model[job.provider_model_id].append(job)
+
+    # 每个标准模型的原厂通道：当前标了参照的，A 级优先
+    originals: dict[str, ProviderModel] = {}
+    for model, _ in info.values():
+        if not (model.is_reference and model.reference_tier in ("A", "B")):
+            continue
+        current = originals.get(model.canonical_model)
+        if current is None or model.reference_tier < (current.reference_tier or "C"):
+            originals[model.canonical_model] = model
+
+    channels = []
+    for model_id, (model, provider) in info.items():
+        channels.append(
+            {
+                "key": str(model_id),
+                "provider_model_id": model_id,
+                "provider_name": provider.name,
+                "alias": model.alias,
+                "canonical_model": model.canonical_model,
+                "is_reference": bool(model.is_reference),
+                "reference_tier": model.reference_tier if model.is_reference else None,
+                "original": originals.get(model.canonical_model) is model,
+                "batch_id": latest[model_id][0],
+                "created_at": _iso(latest[model_id][1]),
+            }
+        )
+    channels.sort(key=lambda c: (c["canonical_model"], not c["original"], c["provider_name"]))
+    try:
+        items = get_suite(suite_id).items.get("svg", [])
+    except SuiteError:
+        items = []
+    entries = [{"key": c["key"], "jobs": by_model[c["provider_model_id"]]} for c in channels]
+    return {"channels": channels, "items": svg_probe.gallery(items, entries)}

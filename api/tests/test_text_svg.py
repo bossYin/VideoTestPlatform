@@ -192,3 +192,15 @@ async def test_draw_tier_writes_no_scores(admin_client, session):
     assert all(c["verdict"] is None for c in report["channels"])
     rows = (await session.scalars(select(TextScore).where(TextScore.batch_id == batch_id))).all()
     assert rows == []
+
+    # 榜单画廊取每个通道最近一次画的图，原厂通道标出来排在前面
+    drawn = (await admin_client.get("/api/text/leaderboard/drawings?suite_id=default")).json()
+    keys = [c["key"] for c in drawn["channels"]]
+    assert keys == [str(ids["ref"]), str(ids["target"])]
+    ref = drawn["channels"][0]
+    assert ref["original"] is True and ref["batch_id"] == batch_id
+    assert drawn["channels"][1]["original"] is False
+    assert [g["probe_id"] for g in drawn["items"]][0] == "svg/pelican-bicycle"
+    assert len(drawn["items"][0]["entries"]) == 4
+    empty = (await admin_client.get("/api/text/leaderboard/drawings?suite_id=nothing")).json()
+    assert empty == {"channels": [], "items": []}

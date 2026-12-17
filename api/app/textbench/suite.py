@@ -150,8 +150,21 @@ def _parse_items(category: str, path: Path, seen: set[str]) -> list[ProbeItem]:
         if probe_id in seen:
             raise SuiteError(f"题目 ID 重复：{probe_id}")
         seen.add(probe_id)
-        items.append(ProbeItem(probe_id=probe_id, category=category, data=dict(raw)))
+        item = ProbeItem(probe_id=probe_id, category=category, data=dict(raw))
+        _validate(item, path)
+        items.append(item)
     return items
+
+
+def _validate(item: ProbeItem, path: Path) -> None:
+    """各类别自己的格式检查；放在加载时做，题库写错了在设置页就能看到原因。"""
+    if item.category == "code":
+        from .probes.code import validate_item
+
+        try:
+            validate_item(item)
+        except ValueError as exc:
+            raise SuiteError(f"{path.name}：{exc}") from exc
 
 
 def load_suite(root: Path, *, builtin: bool = False) -> Suite:

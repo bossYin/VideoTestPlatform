@@ -1,0 +1,138 @@
+"""代码题探针（docs/11 · 11.5 第 2 类）：模型写代码，沙箱里跑隐藏测试，全部通过才算做对。
+
+题目格式（suites/<题库>/code/*.yaml）：
+    id          题目 ID
+    type        spec / bugfix / modify / algo / stdlib
+    difficulty  easy / medium / hard
+    entry       要实现的函数名（可选，填了会先检查函数是否存在）
+    prompt      题意和函数签名
+    setup       每条测试前都会执行的公共代码（可选）
+    tests       隐藏测试列表，每条是一段 Python；可以用 with raises(ValueError): ...
+"""
+
+from __future__ import annotations
+
+import re
+from typing import Any
+
+from ..adapters.base import ChatRequest, ChatResult
+from ..executor import ExecResult, get_executor, run_async
+from ..suite import ProbeItem
+from .base import ModelInfo, simple_request
+
+CATEGORY = "code"
+TYPES = ("spec", "bugfix", "modify", "algo", "stdlib")
+DIFFICULTIES = ("easy", "medium", "hard")
+# 思考模型的思考 token 也算在 max_tokens 里，给足余量，避免代码写到一半被截断
+CODE_MAX_TOKENS = 8192
+MAX_STORED_CODE = 20000
+INSTRUCTION = (
+    "\n\n要求：只用 Python 3 标准库；只返回一个 ```python 代码块，"
+    "里面包含完整实现（含需要的 import），不要写测试代码和示例调用。"
+)
+
+FENCE = re.compile(r"```[ \t]*([\w+-]*)[^\n]*\n(.*?)```", re.S)
+PYTHON_TAGS = {"python", "py", "python3"}
+
+
+def extract_code(content: str) -> tuple[str, str]:
+    """返回 (代码, 提取方式)。提取方式：block / unclosed / whole / none。
+
+    规则（docs/11 · 11.5）：取最后一个 Python 代码块；没有标语言的代码块也接受；
+    回答被截断导致代码块没闭合时，取开头标记之后的全部内容；完全没有代码块时把整个回答当作代码。
+    """
+    text = content or ""
+    blocks = FENCE.findall(text)
+    tagged = [code for tag, code in blocks if tag.lower() in PYTHON_TAGS]
+    untagged = [code for tag, code in blocks if not tag]
+    if tagged or untagged:
+        return (tagged or untagged)[-1].strip("\n"), "block"
+    opening = re.search(r"```[ \t]*(?:python3?|py)?[^\n]*\n", text, re.I)
+    if opening and "```" not in text[opening.end() :]:
+        return text[opening.end() :].strip("\n"), "unclosed"
+    stripped = text.strip()
+    if not stripped:
+        return "", "none"
+    return stripped, "whole"
+
+
+def validate_item(item: ProbeItem) -> None:
+    data = item.data
+    if not str(data.get("prompt") or "").strip():
+        raise ValueError(f"{item.probe_id} 缺少 prompt")
+    tests = data.get("tests")
+    if not isinstance(tests, list) or not tests or not all(isinstance(t, str) for t in tests):
+        raise ValueError(f"{item.probe_id} 的 tests 应为非空的字符串列表")
+    if data.get("type") is not None and data.get("type") not in TYPES:
+        raise ValueError(f"{item.probe_id} 的 type 应为 {' / '.join(TYPES)}")
+    if data.get("difficulty") is not None and data.get("difficulty") not in DIFFICULTIES:
+        raise ValueError(f"{item.probe_id} 的 difficulty 应为 {' / '.join(DIFFICULTIES)}")
+
+
+def _grade_json(
+    item: ProbeItem, result: ChatResult, code: str, how: str, run: ExecResult | None
+) -> tuple[float, dict[str, Any]]:
+    grade: dict[str, Any] = {
+        "type": item.data.get("type"),
+        "difficulty": item.data.get("difficulty"),
+        "extract": how,
+        "truncated": result.finish_reason == "length",
+        "code": code[:MAX_STORED_CODE],
+    }
+    if run is None:
+        grade.update(status="no_code", passed=0, total=len(item.data["tests"]))
+        grade["error"] = "回答里没有代码"
+        return 0.0, grade
+    grade.update(
+        status=run.status,
+        passed=run.passed,
+        total=run.total,
+        failures=run.failures,
+        error=run.error,
+        duration_ms=run.duration_ms,
+    )
+    return (1.0 if run.all_passed else 0.0), grade
+
+
+class CodeProbe:
+    category = CATEGORY
+
+    def build(self, item: ProbeItem, model: ModelInfo) -> ChatRequest | None:
+        prompted = ProbeItem(
+            probe_id=item.probe_id,
+            category=item.category,
+            data={**item.data, "prompt": str(item.data["prompt"]).rstrip() + INSTRUCTION},
+        )
+        return simple_request(
+            prompted, model, max_tokens=item.data.get("max_tokens") or CODE_MAX_TOKENS
+        )
+
+    def _prepare(self, item: ProbeItem, result: ChatResult) -> tuple[str, str]:
+        return extract_code(result.content)
+
+    def grade(self, item: ProbeItem, result: ChatResult) -> tuple[float | None, dict[str, Any]]:
+        code, how = self._prepare(item, result)
+        if not code:
+            return _grade_json(item, result, code, how, None)
+        run = get_executor().run(
+            code,
+            list(item.data["tests"]),
+            entry=item.data.get("entry"),
+            setup=str(item.data.get("setup") or ""),
+        )
+        return _grade_json(item, result, code, how, run)
+
+    async def grade_async(
+        self, item: ProbeItem, result: ChatResult
+    ) -> tuple[float | None, dict[str, Any]]:
+        """worker 用这个：沙箱在线程里跑，不阻塞事件循环。"""
+        code, how = self._prepare(item, result)
+        if not code:
+            return _grade_json(item, result, code, how, None)
+        run = await run_async(
+            code,
+            list(item.data["tests"]),
+            entry=item.data.get("entry"),
+            setup=str(item.data.get("setup") or ""),
+        )
+        return _grade_json(item, result, code, how, run)

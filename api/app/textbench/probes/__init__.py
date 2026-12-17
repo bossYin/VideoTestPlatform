@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 from .base import Probe
+from .code import CodeProbe
 from .fingerprint import FingerprintProbe
 
 PROBES: dict[str, Probe] = {
     FingerprintProbe.category: FingerprintProbe(),
+    CodeProbe.category: CodeProbe(),
 }
 
 

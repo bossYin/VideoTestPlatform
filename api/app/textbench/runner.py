@@ -190,7 +190,13 @@ async def run_text_job(
             return
 
         _store_result(job, result)
-        score, grade = get_probe(job.category).grade(item, result)
+        probe = get_probe(job.category)
+        grade_async = getattr(probe, "grade_async", None)
+        if grade_async is not None:
+            # 代码题要在沙箱里跑测试，放到线程里，不阻塞其他任务
+            score, grade = await grade_async(item, result)
+        else:
+            score, grade = probe.grade(item, result)
         job.score = score
         job.grade_json = grade
         job.status = "succeeded"

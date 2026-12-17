@@ -26,9 +26,9 @@ VERSION_LENGTH = 12
 # 出题校准用的内置档位：全部代码题、每题 5 次（docs/11 · 11.8）
 CALIBRATE_TIER = "calibrate"
 CALIBRATE_SAMPLES = 5
-# 内置的「绘图」档位：只画 SVG（鹈鹕测试），几分钟出图，不算能力分、不进榜单排名
+# 内置的「绘图」档位：只画 SVG（鹈鹕测试），每题画一张，几分钟出图，不算能力分、不进榜单排名
 DRAW_TIER = "draw"
-DRAW_SAMPLES = 2
+DRAW_SAMPLES = 1
 
 
 class SuiteError(ValueError):

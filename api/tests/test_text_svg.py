@@ -86,10 +86,10 @@ def test_default_suite_has_pelican():
     quick = [item.probe_id for item, _ in suite.select("quick") if item.category == "svg"]
     assert quick == ["svg/pelican-bicycle"]
     full = {item.probe_id: n for item, n in suite.select("full") if item.category == "svg"}
-    assert full == {pid: 2 for pid in ids}
+    assert full == {pid: 1 for pid in ids}
     # 内置「绘图」档位：只画全部 SVG 题
     draw = [(item.category, n) for item, n in suite.select("draw")]
-    assert draw == [("svg", 2)] * 3
+    assert draw == [("svg", 1)] * 3
 
 
 def test_svg_item_requires_prompt():
@@ -178,7 +178,7 @@ async def test_draw_tier_writes_no_scores(admin_client, session):
     resp = await create(admin_client, [ids["target"], ids["ref"]], suite_id="default", tier="draw")
     assert resp.status_code == 201, resp.text
     batch_id = resp.json()["batch_id"]
-    assert resp.json()["job_count"] == 2 * 3 * 2
+    assert resp.json()["job_count"] == 2 * 3
     router = RelayRouter(
         {
             REF_HOST: FakeTextRelay(responder=drawer(CIRCLE)),
@@ -201,6 +201,6 @@ async def test_draw_tier_writes_no_scores(admin_client, session):
     assert ref["original"] is True and ref["batch_id"] == batch_id
     assert drawn["channels"][1]["original"] is False
     assert [g["probe_id"] for g in drawn["items"]][0] == "svg/pelican-bicycle"
-    assert len(drawn["items"][0]["entries"]) == 4
+    assert len(drawn["items"][0]["entries"]) == 2
     empty = (await admin_client.get("/api/text/leaderboard/drawings?suite_id=nothing")).json()
     assert empty == {"channels": [], "items": []}

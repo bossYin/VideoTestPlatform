@@ -35,7 +35,7 @@ import {
   TOKENIZER_LABELS,
   VERDICT_LABELS,
 } from "../../../lib/text";
-import { SvgPicture, SvgZoom, SvgZoomTarget } from "../../../components/svg-view";
+import { galleryChannels, SvgRow, SvgZoom, SvgZoomTarget } from "../../../components/svg-view";
 import { IconArrowLeft, IconStop } from "../../../components/icons";
 
 // 进度页用轮询而不是 SSE：模型调用很快，3 秒刷新一次足够，实现也更简单
@@ -410,69 +410,30 @@ function ComparisonCard({ report }: { report: TextReport }) {
 
 // 用 data: URL 的 <img> 显示 SVG：浏览器不会执行里面的脚本，也不加载外部资源
 function SvgGallery({ items, channels }: { items: SvgGalleryItem[]; channels: Channel[] }) {
-  const [active, setActive] = useState(0);
   const [zoom, setZoom] = useState<SvgZoomTarget | null>(null);
   if (items.length === 0) return null;
-  const item = items[Math.min(active, items.length - 1)];
   const byKey = new Map(channels.map((c) => [String(c.provider_model_id), c]));
-  const multiSample = item.entries.some((e) => e.sample_idx > 0);
   return (
     <div className="card flush" style={{ marginBottom: 16 }}>
       <div style={{ padding: "18px 20px 6px" }}>
         <h2 className="section-title">SVG 画廊（鹈鹕测试）</h2>
         <div className="card-desc" style={{ margin: 0 }}>
-          同一道题各通道画的图并排放在一起，直观看出模型差距；只给人看，不计入能力分。点图可以放大
+          每个通道一行，{items.map((g) => g.title).join("、")}
+          并排放在一起，直观看出模型差距；只给人看，不计入能力分。点图可以放大，鼠标停在题目上看原题
         </div>
-        {items.length > 1 ? (
-          <div className="chip-row" style={{ marginTop: 10 }}>
-            {items.map((g, i) => (
-              <button
-                key={g.probe_id}
-                type="button"
-                className={`chip${g.probe_id === item.probe_id ? " active" : ""}`}
-                onClick={() => setActive(i)}
-              >
-                {g.title}
-              </button>
-            ))}
-          </div>
-        ) : null}
-        {item.prompt ? (
-          <div className="muted" style={{ marginTop: 10, fontSize: 13, whiteSpace: "pre-wrap" }}>
-            题目：{item.prompt}
-          </div>
-        ) : null}
       </div>
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(auto-fill, minmax(240px, 1fr))",
-          gap: 14,
-          padding: "12px 20px 20px",
-        }}
-      >
-        {item.entries.map((e) => {
-          const c = byKey.get(e.channel);
-          const label = c ? `${c.provider_name} / ${c.alias}` : e.channel;
+      <div style={{ padding: "12px 20px 20px", display: "grid", gap: 18 }}>
+        {galleryChannels(items).map((key) => {
+          const c = byKey.get(key);
+          const label = c ? `${c.provider_name} / ${c.alias}` : key;
           return (
-            <figure
-              key={`${e.channel}-${e.sample_idx}`}
-              style={{ margin: 0, border: "1px solid var(--border)", borderRadius: 10, overflow: "hidden" }}
-            >
-              <SvgPicture entry={e} label={`${label} 画的${item.title}`} onZoom={setZoom} />
-              <figcaption style={{ padding: "8px 10px", fontSize: 13 }}>
-                <div style={{ fontWeight: 600, display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
-                  {label}
-                  {c?.is_reference ? <span className="badge badge-ok">参照</span> : null}
-                  {multiSample ? <span className="muted">第 {e.sample_idx + 1} 次</span> : null}
-                </div>
-                <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>
-                  {e.completion_tokens != null ? `${e.completion_tokens} 个输出 token` : ""}
-                  {e.completion_tokens != null && e.latency_ms != null ? " · " : ""}
-                  {e.latency_ms != null ? `${(e.latency_ms / 1000).toFixed(1)} 秒` : ""}
-                </div>
-              </figcaption>
-            </figure>
+            <div key={key}>
+              <div style={{ fontWeight: 600, display: "flex", gap: 6, alignItems: "center", marginBottom: 8 }}>
+                {label}
+                {c?.is_reference ? <span className="badge badge-ok">参照</span> : null}
+              </div>
+              <SvgRow items={items} channel={key} label={label} onZoom={setZoom} />
+            </div>
           );
         })}
       </div>

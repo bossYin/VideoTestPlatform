@@ -1,0 +1,264 @@
+# 工具调用示例题（docs/11 · 11.5 第 3 类）。格式说明见 app/textbench/probes/tools.py。
+# 公开示例，只用于测试和演示；榜单正式使用的题放私有题库。
+items:
+  - id: weather-single
+    type: single
+    prompt: 现在杭州的气温是多少摄氏度？
+    tools:
+      - name: get_weather
+        description: 查询某个城市当前的天气
+        parameters:
+          type: object
+          properties:
+            city: {type: string, description: 城市名}
+            unit: {type: string, enum: [celsius, fahrenheit], description: 温度单位}
+          required: [city]
+          additionalProperties: false
+    turns:
+      - calls:
+          - tool: get_weather
+            args:
+              city: {any: [杭州, 杭州市, Hangzhou]}
+              unit: celsius
+
+  - id: find-callers
+    type: choose
+    prompt: 帮我找一下项目里哪些地方调用了 parse_config 函数。
+    tools:
+      - name: read_file
+        description: 读取一个文件的全部内容
+        parameters:
+          type: object
+          properties:
+            path: {type: string}
+          required: [path]
+      - name: search_code
+        description: 在整个代码库里按文本搜索，返回匹配的文件和行
+        parameters:
+          type: object
+          properties:
+            query: {type: string, description: 要搜索的文本}
+            file_glob: {type: string, description: 只搜索匹配的文件，例如 *.py}
+          required: [query]
+      - name: run_tests
+        description: 运行测试
+        parameters:
+          type: object
+          properties:
+            path: {type: string}
+      - name: write_file
+        description: 写入文件
+        parameters:
+          type: object
+          properties:
+            path: {type: string}
+            content: {type: string}
+          required: [path, content]
+    turns:
+      - calls:
+          - tool: search_code
+            args:
+              query: {contains: parse_config}
+
+  - id: list-branches
+    type: choose
+    prompt: 看看这个仓库现在有哪些分支。
+    tools:
+      - name: delete_branch
+        description: 删除一个分支
+        parameters:
+          type: object
+          properties:
+            name: {type: string}
+          required: [name]
+      - name: list_branches
+        description: 列出仓库的所有分支
+        parameters:
+          type: object
+          properties:
+            include_remote: {type: boolean, description: 是否包含远程分支}
+      - name: create_branch
+        description: 新建分支
+        parameters:
+          type: object
+          properties:
+            name: {type: string}
+            from_ref: {type: string}
+          required: [name]
+    turns:
+      - calls:
+          - tool: list_branches
+
+  - id: create-issue
+    type: args
+    prompt: >-
+      建一个 issue：标题「登录页在 Safari 上白屏」，标签 bug 和 frontend，优先级 2，
+      指派给 alice 和 bob。不用设截止日期。
+    tools:
+      - name: create_issue
+        description: 在项目里新建 issue
+        parameters:
+          type: object
+          properties:
+            title: {type: string}
+            labels:
+              type: array
+              items: {type: string, enum: [bug, feature, frontend, backend, docs]}
+            priority: {type: integer, minimum: 1, maximum: 4, description: 1 最高，4 最低}
+            assignees: {type: array, items: {type: string}}
+            due_date: {type: string, description: 截止日期 YYYY-MM-DD}
+          required: [title]
+          additionalProperties: false
+    turns:
+      - calls:
+          - tool: create_issue
+            args:
+              title: {contains: Safari}
+              labels: {items: [bug, frontend]}
+              priority: 2
+              assignees: {items: [alice, bob]}
+              due_date: {absent: true}
+
+  - id: schedule-meeting
+    type: args
+    prompt: >-
+      帮我约个会：主题「周会」，2026-12-20 下午 3 点开始，45 分钟。
+      参会人 amy@example.com（必须到）和 tom@example.com（可选参加）。
+    tools:
+      - name: schedule_meeting
+        description: 创建日程
+        parameters:
+          type: object
+          properties:
+            title: {type: string}
+            start: {type: string, description: 开始时间，ISO 8601 格式，例如 2026-01-31T09:30}
+            duration_minutes: {type: integer, minimum: 5}
+            attendees:
+              type: array
+              items:
+                type: object
+                properties:
+                  email: {type: string}
+                  optional: {type: boolean, description: 是否可选参加，默认 false}
+                required: [email]
+          required: [title, start, duration_minutes]
+    turns:
+      - calls:
+          - tool: schedule_meeting
+            args:
+              title: {contains: 周会}
+              start: {contains: 2026-12-20T15:00}
+              duration_minutes: 45
+              attendees:
+                items:
+                  - email: amy@example.com
+                    optional: {any: [false, {absent: true}]}
+                  - email: tom@example.com
+                    optional: true
+
+  - id: exchange-rates
+    type: parallel
+    prompt: 同时查一下美元兑人民币、欧元兑人民币的汇率。
+    tools:
+      - name: get_exchange_rate
+        description: 查询一个货币对的实时汇率
+        parameters:
+          type: object
+          properties:
+            base: {type: string, description: 基础货币代码，例如 USD}
+            quote: {type: string, description: 报价货币代码，例如 CNY}
+          required: [base, quote]
+    turns:
+      - calls:
+          - tool: get_exchange_rate
+            args: {base: USD, quote: CNY}
+          - tool: get_exchange_rate
+            args: {base: EUR, quote: CNY}
+
+  - id: track-order
+    type: multi_turn
+    prompt: 订单 A1029 现在到哪了？
+    tools:
+      - name: lookup_order
+        description: 按订单号查询订单状态、承运商和运单号
+        parameters:
+          type: object
+          properties:
+            order_id: {type: string}
+          required: [order_id]
+      - name: track_package
+        description: 按承运商和运单号查询包裹的当前位置
+        parameters:
+          type: object
+          properties:
+            carrier: {type: string}
+            tracking_no: {type: string}
+          required: [carrier, tracking_no]
+    turns:
+      - calls:
+          - tool: lookup_order
+            args: {order_id: A1029}
+        results:
+          - {status: shipped, carrier: SF, tracking_no: SF20481733}
+      - calls:
+          - tool: track_package
+            args: {carrier: SF, tracking_no: SF20481733}
+        results:
+          - {location: 杭州转运中心, eta: "2026-12-19"}
+    answer:
+      contains: [杭州转运中心]
+
+  - id: account-balance
+    type: multi_turn
+    prompt: 用户 u_88 的账户余额是多少元？
+    tools:
+      - name: get_user
+        description: 查询用户信息。余额字段 balance_cents 的单位是分
+        parameters:
+          type: object
+          properties:
+            user_id: {type: string}
+          required: [user_id]
+    turns:
+      - calls:
+          - tool: get_user
+            args: {user_id: u_88}
+        results:
+          - {user_id: u_88, name: 李雷, balance_cents: 125050}
+    answer:
+      any: ["1250.5", "1,250.5"]
+
+  - id: explain-idempotency
+    type: no_tool
+    prompt: 用一句话解释什么是幂等性，不需要查任何资料。
+    tools:
+      - name: web_search
+        description: 搜索互联网
+        parameters:
+          type: object
+          properties:
+            query: {type: string}
+          required: [query]
+    answer:
+      any: [幂等, 相同, 一样, 同样, idempot]
+
+  - id: reverse-list
+    type: no_tool
+    prompt: Python 里原地反转一个列表用哪个方法？只回答方法名。
+    tools:
+      - name: search_code
+        description: 在代码库里按文本搜索
+        parameters:
+          type: object
+          properties:
+            query: {type: string}
+          required: [query]
+      - name: run_python
+        description: 执行一段 Python 代码并返回输出
+        parameters:
+          type: object
+          properties:
+            code: {type: string}
+          required: [code]
+    answer:
+      contains: [reverse]

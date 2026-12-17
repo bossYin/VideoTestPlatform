@@ -98,6 +98,7 @@ def analyze(
 
 def check_suite(suite_id: str) -> list[dict[str, Any]]:
     from .probes.code import self_check
+    from .probes.tools import self_check as tools_self_check
     from .suite import get_suite
 
     suite = get_suite(suite_id)
@@ -113,6 +114,14 @@ def check_suite(suite_id: str) -> list[dict[str, Any]]:
                 f"#{f['index']} {f['error']}" for f in result.failures[:3]
             )
             rows.append({"probe_id": item.probe_id, "status": "failed", "detail": detail})
+    for item in suite.items.get("tools", []):
+        problems = tools_self_check(item)
+        if problems:
+            rows.append(
+                {"probe_id": item.probe_id, "status": "failed", "detail": "; ".join(problems[:3])}
+            )
+        else:
+            rows.append({"probe_id": item.probe_id, "status": "ok"})
     return rows
 
 
@@ -129,7 +138,7 @@ def main(argv: list[str] | None = None) -> int:
             line += f"  {row['detail']}"
         print(line)
     failed = sum(1 for r in rows if r["status"] == "failed")
-    print(f"共 {len(rows)} 道代码题，{failed} 道参考答案没有通过隐藏测试")
+    print(f"共检查 {len(rows)} 道题（代码题跑参考答案，工具题走标准调用），{failed} 道没有通过")
     return 1 if failed else 0
 
 

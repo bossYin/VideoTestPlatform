@@ -13,6 +13,7 @@ from sqlalchemy import select
 
 from app.core.config import settings
 from app.models.orm import Batch, TextJob
+from app.textbench.probes.tools import ideal_results
 from app.textbench.runner import claim_text_one, recover_stale_text, run_text_job
 from app.textbench.suite import BUILTIN_DIR, get_suite
 
@@ -328,3 +329,80 @@ async def test_code_items_are_graded_in_sandbox(admin_client, session):
     scores = {c["provider_model_id"]: c["code"]["score"] for c in report["channels"]}
     assert scores == {ids["ref"]: 100.0, ids["target"]: 0.0}
     assert report["channels"][0]["code"]["items_graded"] == 5
+
+
+TOOL_ITEMS = {item.data["prompt"]: item for item in get_suite("default").items["tools"]}
+
+
+def tools_responder(*, correct: bool):
+    """模拟 agent：认出题目，正确的通道每一轮都按标准答案回答；错误的通道从不调用工具。"""
+
+    def respond(body: dict):
+        first = next(m["content"] for m in body["messages"] if m["role"] == "user")
+        entry = TOOL_ITEMS.get(first)
+        usage = {"prompt_tokens": len(prompt_of(body)), "completion_tokens": 20}
+        if entry is None or not correct:
+            return 200, openai_stream("好的", model=body["model"], usage=usage)
+        turn = sum(1 for m in body["messages"] if m["role"] == "assistant")
+        result = ideal_results(entry)[turn]
+        calls = [{"name": c.name, "arguments": c.arguments} for c in result.tool_calls]
+        return 200, openai_stream(
+            result.content,
+            model=body["model"],
+            usage=usage,
+            tool_calls=calls,
+            finish="tool_calls" if calls else "stop",
+        )
+
+    return respond
+
+
+async def test_tool_items_multi_turn(admin_client, session):
+    root = Path(settings.data_dir) / "suites" / "tools-only"
+    root.mkdir(parents=True, exist_ok=True)
+    shutil.copy(BUILTIN_DIR / "default" / "tools.yaml", root / "tools.yaml")
+    (root / "suite.yaml").write_text(
+        "name: 仅工具\ntiers:\n  quick:\n    categories:\n      tools: {count: all, samples: 1}\n",
+        encoding="utf-8",
+    )
+    try:
+        ids = await setup_channels(admin_client)
+        resp = await create(admin_client, [ids["target"]], suite_id="tools-only")
+        assert resp.status_code == 201, resp.text
+        assert resp.json()["job_count"] == 2 * 10
+        batch_id = resp.json()["batch_id"]
+        ref = FakeTextRelay(responder=tools_responder(correct=True))
+        router = RelayRouter(
+            {REF_HOST: ref, TARGET_HOST: FakeTextRelay(responder=tools_responder(correct=False))}
+        )
+        await run_all(router, session)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+
+    jobs = (await session.scalars(select(TextJob).where(TextJob.batch_id == batch_id))).all()
+    assert all(j.status == "succeeded" for j in jobs)
+    ref_jobs = {j.probe_id: j for j in jobs if j.is_reference}
+    assert all(j.score == 1.0 for j in ref_jobs.values()), [
+        (j.probe_id, j.grade_json["errors"]) for j in ref_jobs.values() if j.score != 1.0
+    ]
+    track = ref_jobs["tools/track-order"]
+    assert track.grade_json["turns"] == 3
+    assert track.usage_json["turns"] == 3
+    assert [c["name"] for c in track.tool_calls_json] == ["lookup_order", "track_package"]
+    # 第三次请求里回填了两轮工具结果
+    last = [b for b in ref.bodies() if "A1029" in b["messages"][0]["content"]][-1]
+    assert [m["role"] for m in last["messages"]] == [
+        "user",
+        "assistant",
+        "tool",
+        "assistant",
+        "tool",
+    ]
+    assert "杭州转运中心" in last["messages"][-1]["content"]
+
+    report = (await admin_client.get(f"/api/text/batches/{batch_id}")).json()
+    tools = {c["provider_model_id"]: c["tools"] for c in report["channels"]}
+    assert tools[ids["ref"]]["score"] == 100.0
+    # 从不调用工具、只会回「好的」的通道：8 道要调用工具的题没调用，2 道不需要工具的题回答不对
+    assert tools[ids["target"]]["score"] == 0.0
+    assert tools[ids["target"]]["failed_checks"] == {"format": 8, "answer": 2}

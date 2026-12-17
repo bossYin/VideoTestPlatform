@@ -75,7 +75,8 @@ def test_check_command_on_default_suite(capsys):
     assert calibrate.main(["check", "default"]) == 0
     out = capsys.readouterr().out
     assert "code/parse-duration" in out
-    assert "0 道参考答案没有通过" in out
+    assert "0 道没有通过" in out
+    assert "tools/track-order" in out
 
 
 def test_check_command_reports_wrong_solution(tmp_path, monkeypatch):

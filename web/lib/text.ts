@@ -96,6 +96,40 @@ export type CodeSummary = {
   items: CodeItem[];
 };
 
+export type ToolsSummary = {
+  score: number | null;
+  items_graded: number;
+  items_total: number;
+  samples: number;
+  by_type: Record<string, number>;
+  failed_checks: Record<string, number>;
+  items: { probe_id: string; type: string | null; samples: number; rate: number | null }[];
+};
+
+export type LongContextLength = {
+  length: string;
+  target_tokens: number | null;
+  prompt_tokens: number | null;
+  ratio: number | null;
+  rate: number | null;
+  positions: Record<string, number | null>;
+  errors: Record<string, number>;
+};
+
+export type LongContextSummary = {
+  score: number | null;
+  lengths: LongContextLength[];
+  effective: { length: string; tokens: number | null } | null;
+  truncation: {
+    length: string;
+    target_tokens: number;
+    prompt_tokens: number;
+    expected_tokens: number;
+    base_length: string;
+  } | null;
+  max_prompt_tokens: number | null;
+};
+
 export type CalibrationItem = {
   probe_id: string;
   type: string | null;
@@ -127,6 +161,8 @@ export type Channel = {
   perf: Perf;
   fingerprint?: Fingerprint;
   code?: CodeSummary;
+  tools?: ToolsSummary;
+  long_context?: LongContextSummary;
   compared_with: { label: string; tier: string | null } | null;
   usage_check: (Part & { ratio: number | null }) | null;
 };
@@ -161,6 +197,40 @@ export const CODE_TYPE_LABELS: Record<string, string> = {
   algo: "算法",
   stdlib: "标准库",
 };
+
+export const TOOL_TYPE_LABELS: Record<string, string> = {
+  single: "单个工具",
+  choose: "选对工具",
+  args: "复杂参数",
+  parallel: "并行调用",
+  multi_turn: "多轮",
+  no_tool: "不该调用",
+};
+
+export const TOOL_CHECK_LABELS: Record<string, string> = {
+  format: "没调用或参数不是 JSON",
+  tool: "工具选错或多调",
+  schema: "不符合参数定义",
+  args: "参数值不对",
+  no_call: "不该调用却调用",
+  answer: "最终回答不对",
+};
+
+export const POSITION_LABELS: Record<string, string> = {
+  start: "开头",
+  middle: "中间",
+  end: "结尾",
+};
+
+export function lengthLabel(length: string): string {
+  return length === "max" ? "上限" : length;
+}
+
+// 12345 → 12.3k
+export function tokens(n: number | null | undefined): string {
+  if (n === null || n === undefined) return "-";
+  return n >= 1000 ? `${(n / 1000).toFixed(n >= 100000 ? 0 : 1)}k` : String(n);
+}
 
 export const DIFFICULTY_LABELS: Record<string, string> = {
   easy: "简单",

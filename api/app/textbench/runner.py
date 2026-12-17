@@ -104,23 +104,32 @@ def _find_item(suite: Suite, probe_id: str) -> ProbeItem | None:
     return None
 
 
-def _store_result(job: TextJob, result: ChatResult) -> None:
-    job.content = result.content
-    job.reasoning = result.reasoning or None
+def _total(values: list[int | None]) -> int | None:
+    """多轮用量相加；每一轮都没报时保持为空（区分「没报」和「报了 0」）。"""
+    known = [v for v in values if v is not None]
+    return sum(known) if known else None
+
+
+def _store_result(job: TextJob, results: list[ChatResult]) -> None:
+    """多轮题（工具调用）：回答取最后一轮，工具调用和用量、耗时累加，首字延迟取第一轮。"""
+    last = results[-1]
+    job.content = last.content
+    job.reasoning = "\n\n".join(r.reasoning for r in results if r.reasoning) or None
     job.tool_calls_json = [
         {"id": c.id, "name": c.name, "arguments": c.arguments, "raw_arguments": c.raw_arguments}
-        for c in result.tool_calls
+        for r in results
+        for c in r.tool_calls
     ] or None
     job.usage_json = {
-        "prompt_tokens": result.usage.prompt_tokens,
-        "completion_tokens": result.usage.completion_tokens,
-        "reasoning_tokens": result.usage.reasoning_tokens,
-        "cached_tokens": result.usage.cached_tokens,
+        key: _total([getattr(r.usage, key) for r in results])
+        for key in ("prompt_tokens", "completion_tokens", "reasoning_tokens", "cached_tokens")
     }
-    job.finish_reason = result.finish_reason
-    job.upstream_model = result.model or None
-    job.ttft_ms = result.ttft_ms
-    job.latency_ms = result.latency_ms
+    if len(results) > 1:
+        job.usage_json["turns"] = len(results)
+    job.finish_reason = last.finish_reason
+    job.upstream_model = next((r.model for r in results if r.model), None)
+    job.ttft_ms = results[0].ttft_ms
+    job.latency_ms = sum(r.latency_ms or 0 for r in results)
 
 
 async def _fail(
@@ -177,8 +186,18 @@ async def run_text_job(
         await session.commit()
 
         adapter = build_text_adapter(to_config(provider), http)
+        probe = get_probe(job.category)
+        request = request_from_json(job.request_json)
+        prepare = getattr(probe, "prepare", None)
+        if prepare is not None:
+            # 长上下文题的长文本不存库，发送前按题目重新生成（内容是确定的）
+            request = prepare(item, request)
+        follow_up = getattr(probe, "follow_up", None)
+        results: list[ChatResult] = []
         try:
-            result = await adapter.chat(request_from_json(job.request_json))
+            while request is not None:
+                results.append(await adapter.chat(request))
+                request = follow_up(item, request, results) if follow_up else None
         except ProviderError as exc:
             await _fail(session, job, exc.code, exc.message, exc.retryable)
             return
@@ -189,14 +208,16 @@ async def run_text_job(
             await _fail(session, job, "NETWORK", f"网络错误：{exc}", True)
             return
 
-        _store_result(job, result)
-        probe = get_probe(job.category)
+        _store_result(job, results)
         grade_async = getattr(probe, "grade_async", None)
+        grade_turns = getattr(probe, "grade_turns", None)
         if grade_async is not None:
             # 代码题要在沙箱里跑测试，放到线程里，不阻塞其他任务
-            score, grade = await grade_async(item, result)
+            score, grade = await grade_async(item, results[-1])
+        elif grade_turns is not None:
+            score, grade = grade_turns(item, results)
         else:
-            score, grade = probe.grade(item, result)
+            score, grade = probe.grade(item, results[-1])
         job.score = score
         job.grade_json = grade
         job.status = "succeeded"

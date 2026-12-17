@@ -1,6 +1,75 @@
 "use client";
 
-import { SVG_ERROR_LABELS, SvgEntry, SvgGalleryItem, svgAspect, svgDataUrl } from "../lib/text";
+import { useCallback, useEffect, useState } from "react";
+import { rateSvg, SVG_ERROR_LABELS, SvgEntry, SvgGalleryItem, SvgRating, svgAspect, svgDataUrl } from "../lib/text";
+
+export type RateFn = (jobId: string, score: number | null) => void;
+
+/**
+ * 画廊评分的本地状态：打分后立刻更新这张图的平均分和「我的分」，不用重新拉整份数据。
+ * 返回合并了最新评分的画廊、打分函数和最近一次出错的提示。
+ */
+export function useSvgRatings(items: SvgGalleryItem[] | undefined): {
+  items: SvgGalleryItem[];
+  rate: RateFn;
+  error: string;
+} {
+  const [updates, setUpdates] = useState<Record<string, SvgRating>>({});
+  const [error, setError] = useState("");
+  // 换了一份画廊（比如切了题库）就清掉本地记录，以服务端为准
+  useEffect(() => setUpdates({}), [items]);
+  const rate = useCallback<RateFn>((jobId, score) => {
+    setError("");
+    rateSvg(jobId, score)
+      .then((r) => setUpdates((u) => ({ ...u, [jobId]: r })))
+      .catch((e) => setError(e instanceof Error ? e.message : "评分失败"));
+  }, []);
+  const merged = (items || []).map((item) => ({
+    ...item,
+    entries: item.entries.map((e) => (e.job_id && updates[e.job_id] ? { ...e, ...updates[e.job_id] } : e)),
+  }));
+  return { items: merged, rate, error };
+}
+
+/** 1 到 5 颗星：点星打分，再点同一颗撤销；旁边是所有人的平均分。没传 onRate 时只显示平均分。 */
+export function StarRating({ entry, onRate }: { entry: SvgEntry; onRate?: RateFn }) {
+  const [hover, setHover] = useState(0);
+  const mine = entry.my_score || 0;
+  const shown = hover || mine;
+  const summary =
+    entry.rating != null ? `均分 ${entry.rating.toFixed(1)} · ${entry.rating_count || 0} 人` : onRate ? "还没人评" : "";
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 4 }}>
+      {onRate && entry.job_id ? (
+        <span style={{ display: "inline-flex" }} onMouseLeave={() => setHover(0)} aria-label="给这张图打分">
+          {[1, 2, 3, 4, 5].map((n) => (
+            <button
+              key={n}
+              type="button"
+              title={mine === n ? "再点一次撤销" : `${n} 分`}
+              aria-label={`${n} 分`}
+              aria-pressed={mine === n}
+              onMouseEnter={() => setHover(n)}
+              onClick={() => onRate(entry.job_id as string, mine === n ? null : n)}
+              style={{
+                border: 0,
+                background: "none",
+                padding: "0 1px",
+                cursor: "pointer",
+                fontSize: 16,
+                lineHeight: 1,
+                color: n <= shown ? "#f5a524" : "var(--border)",
+              }}
+            >
+              ★
+            </button>
+          ))}
+        </span>
+      ) : null}
+      {summary ? <span className="muted">{summary}</span> : null}
+    </div>
+  );
+}
 
 // 报告页和榜单页共用的 SVG 显示：一律用 <img> 加 data URL，图里的脚本不会执行
 
@@ -107,11 +176,14 @@ export function SvgRow({
   channel,
   label,
   onZoom,
+  onRate,
 }: {
   items: SvgGalleryItem[];
   channel: string;
   label: string;
   onZoom?: (target: SvgZoomTarget) => void;
+  // 传了就能在图下打分（只有画出来的图能评）
+  onRate?: RateFn;
 }) {
   const entries = items.map(
     (item) => item.entries.filter((e) => e.channel === channel).sort((a, b) => a.sample_idx - b.sample_idx)[0],
@@ -168,6 +240,7 @@ export function SvgRow({
                   {entry.latency_ms != null ? `${(entry.latency_ms / 1000).toFixed(1)} 秒` : ""}
                 </div>
               ) : null}
+              {entry?.valid ? <StarRating entry={entry} onRate={onRate} /> : null}
             </figcaption>
           </figure>
         );

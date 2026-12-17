@@ -53,6 +53,8 @@ def bootstrap_ci(values: Sequence[float]) -> tuple[float, float] | None:
     n = len(values)
     if n < MIN_ITEMS:
         return None
+    # 先排序：同样的一组数不管题目顺序如何，算出的区间都一样
+    values = sorted(values)
     means = sorted(sum(values[i] for i in idx) / n for idx in _indexes(n))
     tail = (1 - CONFIDENCE) / 2
     return _percentile(means, tail), _percentile(means, 1 - tail)

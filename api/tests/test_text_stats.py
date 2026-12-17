@@ -109,3 +109,13 @@ def test_all_pairs():
     assert [(p["a"], p["b"]) for p in pairs] == [("a", "b"), ("a", "c"), ("b", "c")]
     assert pairs[0]["direction"] == "higher"
     assert pairs[1]["direction"] == "same"
+
+
+def test_ci_does_not_depend_on_item_order():
+    values = [0.0] * 7 + [-1.0] * 3
+    shuffled = [-1.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0]
+    assert bootstrap_ci(values) == bootstrap_ci(shuffled)
+    a = {f"q{i}": 1.0 for i in range(10)}
+    b1 = {**a, "q0": 0.0, "q1": 0.0, "q2": 0.0}
+    b2 = {**a, "q7": 0.0, "q8": 0.0, "q9": 0.0}
+    assert paired(b1, a) == paired(b2, a)

@@ -16,6 +16,8 @@ import {
   Paired,
   SCORE_CATEGORIES,
   SVG_ERROR_LABELS,
+  VERDICT_STYLE,
+  daysAgo,
   SvgGalleryItem,
   svgDataUrl,
   DIFFICULTY_LABELS,
@@ -220,6 +222,66 @@ function PairedShort({ p }: { p: Paired | null | undefined }) {
   );
 }
 
+function VerdictCard({ report }: { report: TextReport }) {
+  const done = report.status === "done" || report.status === "partial";
+  const targets = report.channels.filter((c) => !c.is_reference);
+  if (!done || report.calibration || targets.length === 0) return null;
+  return (
+    <div className="card flush" style={{ marginBottom: 16 }}>
+      <div style={{ padding: "18px 20px 6px" }}>
+        <h2 className="section-title">真伪校验</h2>
+        <div className="card-desc" style={{ margin: 0 }}>
+          和同一模型的原厂基准比较：本批次带了参照就用它，否则用榜单上最新的原厂基准；都没有时和同模型其他通道交叉对比（D
+          级，结论最多到「可疑」）。单类显著偏低要同时满足区间整体低于 0、平均差超过 15 分
+        </div>
+      </div>
+      <div style={{ padding: "6px 20px 18px", display: "grid", gap: 12 }}>
+        {targets.map((c) => {
+          const v = c.verdict;
+          const style = v ? VERDICT_STYLE[v.verdict] : null;
+          const base = c.compared_with;
+          const age = base?.source === "stored" ? daysAgo(base.created_at) : null;
+          return (
+            <div
+              key={c.provider_model_id}
+              style={{ border: "1px solid var(--border)", borderRadius: 10, padding: "12px 14px" }}
+            >
+              <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                <span style={{ fontWeight: 600 }}>{channelName(c)}</span>
+                {v && style ? (
+                  <span className={`badge ${style.badge} plain`}>
+                    {style.icon} {v.label}
+                  </span>
+                ) : (
+                  <span className="badge badge-pending plain">—</span>
+                )}
+                <span className="muted" style={{ fontSize: 13 }}>
+                  {v
+                    ? `参照：${v.baseline}（${v.level} 级${v.level === "D" ? "，交叉对比" : ""}）`
+                    : "没有原厂基准，同模型的其他通道也不足 2 个，无从比较；不影响上榜"}
+                </span>
+                {base?.source === "stored" && base.batch_id ? (
+                  <Link href={`/text/${base.batch_id}`} className="muted" style={{ fontSize: 13 }}>
+                    基准来自{age === null ? "" : age === 0 ? "今天" : ` ${age} 天前`}的测评
+                    {age !== null && age > 30 ? "（基准较旧）" : ""}
+                  </Link>
+                ) : null}
+              </div>
+              {v ? (
+                <ul style={{ margin: "8px 0 0", paddingLeft: 18, fontSize: 13, lineHeight: 1.7 }}>
+                  {v.evidence.map((line) => (
+                    <li key={line}>{line}</li>
+                  ))}
+                </ul>
+              ) : null}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 function ComparisonCard({ report }: { report: TextReport }) {
   const present = SCORE_CATEGORIES.filter((cat) => report.channels.some((c) => c[cat]));
   const [category, setCategory] = useState<string>("");
@@ -347,9 +409,9 @@ function ComparisonCard({ report }: { report: TextReport }) {
 }
 
 // 用 data: URL 的 <img> 显示 SVG：浏览器不会执行里面的脚本，也不加载外部资源
-function SvgImage(props: React.ImgHTMLAttributes<HTMLImageElement>) {
+function SvgImage({ alt, ...props }: React.ImgHTMLAttributes<HTMLImageElement>) {
   // eslint-disable-next-line @next/next/no-img-element -- data: URL 不需要也不能走 next/image 优化
-  return <img {...props} />;
+  return <img alt={alt ?? ""} {...props} />;
 }
 
 function SvgGallery({ items, channels }: { items: SvgGalleryItem[]; channels: Channel[] }) {
@@ -960,6 +1022,7 @@ export default function TextReportPage() {
           </div>
 
           {report.calibration ? <CalibrationTable calibration={report.calibration} /> : null}
+          <VerdictCard report={report} />
           <ComparisonCard report={report} />
           {report.calibration ? null : <CodeScoreTable channels={report.channels} />}
           {report.calibration ? null : <ToolsScoreTable channels={report.channels} />}

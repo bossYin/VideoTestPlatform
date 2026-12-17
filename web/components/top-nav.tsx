@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { api, User } from "../lib/api";
-import { IconBook, IconFilm, IconLayers, IconLogout, IconPlus, IconSettings, IconSpark } from "./icons";
+import { IconBook, IconFilm, IconLayers, IconLogout, IconPlus, IconSettings, IconSpark, IconTrophy } from "./icons";
 
 export default function TopNav() {
   const pathname = usePathname();
@@ -28,8 +28,7 @@ export default function TopNav() {
     router.replace("/login");
   }
 
-  const batchesActive =
-    pathname === "/runs" || pathname.startsWith("/runs/") || pathname === "/compare";
+  const batchesActive = pathname === "/runs" || pathname.startsWith("/runs/") || pathname === "/compare";
   const textActive = pathname === "/text" || pathname.startsWith("/text/");
 
   const name = user ? user.display_name || user.username : "";
@@ -65,6 +64,10 @@ export default function TopNav() {
 
       <div className="sb-label">代码生成</div>
       <nav className="sb-nav">
+        <Link href="/leaderboard" className={"sb-link" + (pathname === "/leaderboard" ? " active" : "")}>
+          <IconTrophy size={17} />
+          <span>榜单</span>
+        </Link>
         <Link href="/text" className={"sb-link" + (textActive ? " active" : "")}>
           <IconBook size={17} />
           <span>模型测评</span>

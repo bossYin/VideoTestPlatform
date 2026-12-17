@@ -1,0 +1,525 @@
+"use client";
+
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { api, ApiError } from "../../lib/api";
+import {
+  Board,
+  BoardRow,
+  CATEGORY_LABELS,
+  daysAgo,
+  describePaired,
+  fmt,
+  HistoryRow,
+  Paired,
+  SCORE_CATEGORIES,
+  Suite,
+  VERDICT_STYLE,
+} from "../../lib/text";
+import { IconPlus, IconTrophy } from "../../components/icons";
+
+type SortKey = "code" | "tools" | "long_context" | "ttft" | "speed" | "cost";
+
+const SORTS: { key: SortKey; label: string }[] = [
+  { key: "code", label: "代码" },
+  { key: "tools", label: "工具调用" },
+  { key: "long_context", label: "长上下文" },
+  { key: "ttft", label: "首字延迟" },
+  { key: "speed", label: "速度" },
+  { key: "cost", label: "每题成本" },
+];
+
+function sortValue(row: BoardRow, key: SortKey): number | null {
+  if (key === "ttft") return row.perf.ttft_p50_ms ?? null;
+  if (key === "speed") return row.perf.speed_p50_tps ?? null;
+  if (key === "cost") return row.perf.cost_per_item ?? null;
+  return row.categories[key]?.score ?? null;
+}
+
+// 首字延迟和成本越小越好，其余越大越好
+const ASCENDING: SortKey[] = ["ttft", "cost"];
+
+function Diff({ p }: { p: Paired | null | undefined }) {
+  if (!p) return <span className="muted">-</span>;
+  if (p.direction === "unknown" || p.diff === null) return <span className="muted">题太少</span>;
+  if (p.diff === 0 && !p.significant) return <span className="muted">无差异</span>;
+  const style: React.CSSProperties = !p.significant
+    ? { color: "var(--muted)" }
+    : p.direction === "lower"
+      ? { color: "var(--danger-text)", fontWeight: 600 }
+      : { color: "var(--success-text)", fontWeight: 600 };
+  const title = p.ci ? `平均差 ${p.diff} 分，95% 区间 ${p.ci[0]} 到 ${p.ci[1]}，共 ${p.items} 道题` : undefined;
+  return (
+    <span style={style} title={title}>
+      {p.diff > 0 ? "+" : p.diff < 0 ? "−" : ""}
+      {Math.abs(p.diff)}
+      {p.significant ? "" : "（不显著）"}
+    </span>
+  );
+}
+
+function Score({ c }: { c: BoardRow["categories"][string] }) {
+  if (!c || c.score === null) return <span className="muted">-</span>;
+  return (
+    <>
+      <span style={{ fontWeight: 600 }}>{fmt(c.score, 1)}</span>
+      {c.ci ? (
+        <div className="muted" style={{ fontSize: 11 }} title="95% 置信区间，按题重抽样">
+          {c.ci[0]}–{c.ci[1]}
+        </div>
+      ) : null}
+    </>
+  );
+}
+
+function when(iso: string | null): string {
+  const days = daysAgo(iso);
+  if (days === null) return "-";
+  return days === 0 ? "今天" : `${days} 天前`;
+}
+
+export default function LeaderboardPage() {
+  const router = useRouter();
+  const [suites, setSuites] = useState<Suite[]>([]);
+  const [suiteId, setSuiteId] = useState("default");
+  const [version, setVersion] = useState<string>("");
+  const [tier, setTier] = useState("full");
+  const [board, setBoard] = useState<Board | null>(null);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [sort, setSort] = useState<SortKey>("code");
+  const [modelFilter, setModelFilter] = useState("");
+  const [providerFilter, setProviderFilter] = useState("");
+  const [picked, setPicked] = useState<string[]>([]);
+  const [compare, setCompare] = useState<Record<string, Paired> | null>(null);
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const [history, setHistory] = useState<Record<string, HistoryRow[]>>({});
+
+  const handle = useCallback(
+    (err: unknown) => {
+      if (err instanceof ApiError && err.status === 401) {
+        router.replace("/login");
+        return;
+      }
+      setError(err instanceof ApiError ? err.message : "加载失败");
+    },
+    [router],
+  );
+
+  useEffect(() => {
+    api<Suite[]>("/api/text/suites")
+      .then((s) => setSuites(s.filter((x) => !x.error)))
+      .catch(handle);
+  }, [handle]);
+
+  useEffect(() => {
+    setLoading(true);
+    const params = new URLSearchParams({ suite_id: suiteId, tier });
+    if (version) params.set("version", version);
+    api<Board>(`/api/text/leaderboard?${params}`)
+      .then((b) => {
+        setBoard(b);
+        setError("");
+      })
+      .catch(handle)
+      .finally(() => setLoading(false));
+    setPicked([]);
+    setCompare(null);
+    setExpanded(null);
+  }, [suiteId, version, tier, handle]);
+
+  // 勾选两条成绩时做配对比较
+  useEffect(() => {
+    setCompare(null);
+    if (picked.length !== 2) return;
+    api<{ categories: Record<string, Paired> }>(
+      `/api/text/leaderboard/compare?a=${encodeURIComponent(picked[0])}&b=${encodeURIComponent(picked[1])}`,
+    )
+      .then((r) => setCompare(r.categories))
+      .catch(handle);
+  }, [picked, handle]);
+
+  const rows = useMemo(() => board?.rows || [], [board]);
+  const models = useMemo(() => [...new Set(rows.map((r) => r.canonical_model))].sort(), [rows]);
+  const providers = useMemo(() => {
+    const seen = new Map<number, string>();
+    rows.forEach((r) => seen.set(r.provider_id, r.provider_name));
+    return [...seen.entries()].sort((a, b) => a[1].localeCompare(b[1]));
+  }, [rows]);
+
+  const scoreSort = (SCORE_CATEGORIES as readonly string[]).includes(sort);
+  const tierOf = useMemo(() => {
+    const map = new Map<string, number | null>();
+    if (scoreSort) (board?.rankings[sort] || []).forEach((r) => map.set(r.key, r.tier));
+    return map;
+  }, [board, sort, scoreSort]);
+
+  const shown = rows
+    .filter((r) => !modelFilter || r.canonical_model === modelFilter)
+    .filter((r) => !providerFilter || String(r.provider_id) === providerFilter)
+    .slice()
+    .sort((a, b) => {
+      const va = sortValue(a, sort);
+      const vb = sortValue(b, sort);
+      if (va === null && vb === null) return a.key.localeCompare(b.key);
+      if (va === null) return 1;
+      if (vb === null) return -1;
+      return ASCENDING.includes(sort) ? va - vb : vb - va;
+    });
+
+  const byScoreId = new Map(rows.map((r) => [r.score_id, r]));
+  const label = (r: BoardRow | undefined) => (r ? `${r.provider_name} / ${r.alias}` : "");
+
+  async function toggleHistory(row: BoardRow) {
+    const key = row.score_id + ":h";
+    if (expanded === key) {
+      setExpanded(null);
+      return;
+    }
+    setExpanded(key);
+    if (!history[row.score_id] && board?.version) {
+      const params = new URLSearchParams({
+        provider_model_id: String(row.provider_model_id),
+        suite_id: board.suite_id,
+        version: board.version,
+        tier: board.tier,
+      });
+      api<HistoryRow[]>(`/api/text/leaderboard/history?${params}`)
+        .then((h) => setHistory((prev) => ({ ...prev, [row.score_id]: h })))
+        .catch(handle);
+    }
+  }
+
+  function togglePick(scoreId: string) {
+    setPicked((prev) => (prev.includes(scoreId) ? prev.filter((x) => x !== scoreId) : [...prev, scoreId].slice(-2)));
+  }
+
+  const COLS = 12;
+  let lastTier: number | null | undefined = undefined;
+
+  return (
+    <div className="shell">
+      <div className="topbar">
+        <div>
+          <div className="eyebrow">代码生成 / 榜单</div>
+          <h1 className="title">代码生成模型榜单</h1>
+          <div className="subtitle">
+            同一题库版本下每个通道最近一次的成绩。看梯队比看名次可靠：同一梯队里差距不显著，可以按速度和价格挑
+          </div>
+        </div>
+        <Link href="/text/new" className="btn btn-primary">
+          <IconPlus size={15} />
+          新建测评
+        </Link>
+      </div>
+
+      {error ? <div className="alert alert-error">{error}</div> : null}
+
+      <div className="card" style={{ marginBottom: 16 }}>
+        <div className="form-grid" style={{ gridTemplateColumns: "repeat(5, minmax(0, 1fr))" }}>
+          <div className="field" style={{ marginBottom: 0 }}>
+            <label htmlFor="lb-suite">题库</label>
+            <select
+              id="lb-suite"
+              value={suiteId}
+              onChange={(e) => {
+                setSuiteId(e.target.value);
+                setVersion("");
+              }}
+            >
+              {(suites.length ? suites : [{ id: "default", name: "默认题库" } as Suite]).map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="field" style={{ marginBottom: 0 }}>
+            <label htmlFor="lb-version">题库版本</label>
+            <select
+              id="lb-version"
+              value={version || board?.version || ""}
+              onChange={(e) => setVersion(e.target.value)}
+            >
+              {(board?.versions || []).length === 0 ? <option value="">暂无</option> : null}
+              {(board?.versions || []).map((v, i) => (
+                <option key={v.version} value={v.version}>
+                  {v.version}
+                  {i === 0 ? "（当前）" : "（旧榜）"} · {v.channels} 个通道
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="field" style={{ marginBottom: 0 }}>
+            <label htmlFor="lb-tier">档位</label>
+            <select
+              id="lb-tier"
+              value={tier}
+              onChange={(e) => {
+                setTier(e.target.value);
+                setVersion("");
+              }}
+            >
+              <option value="full">完整档（正式榜单）</option>
+              <option value="quick">快速档（仅供参考）</option>
+            </select>
+          </div>
+          <div className="field" style={{ marginBottom: 0 }}>
+            <label htmlFor="lb-model">按模型</label>
+            <select id="lb-model" value={modelFilter} onChange={(e) => setModelFilter(e.target.value)}>
+              <option value="">全部模型</option>
+              {models.map((m) => (
+                <option key={m} value={m}>
+                  {m}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="field" style={{ marginBottom: 0 }}>
+            <label htmlFor="lb-provider">按中转</label>
+            <select id="lb-provider" value={providerFilter} onChange={(e) => setProviderFilter(e.target.value)}>
+              <option value="">全部中转</option>
+              {providers.map(([id, name]) => (
+                <option key={id} value={String(id)}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+        <div className="chip-row" style={{ marginTop: 12, alignItems: "center" }}>
+          <span className="muted" style={{ fontSize: 13 }}>
+            排序：
+          </span>
+          {SORTS.map((s) => (
+            <button
+              key={s.key}
+              type="button"
+              className={`chip${sort === s.key ? " active" : ""}`}
+              onClick={() => setSort(s.key)}
+            >
+              {s.label}
+            </button>
+          ))}
+        </div>
+        {tier !== "full" ? (
+          <div className="hint" style={{ color: "var(--warning-text)", marginTop: 10 }}>
+            快速档题少，置信区间很宽，排名只供参考；正式榜单只看完整档
+          </div>
+        ) : null}
+      </div>
+
+      {picked.length === 2 ? (
+        <div className="card" style={{ marginBottom: 16 }}>
+          <h2 className="section-title">两两比较</h2>
+          {!compare ? (
+            <div className="muted">计算中…</div>
+          ) : Object.keys(compare).length === 0 ? (
+            <div className="muted">两条成绩没有共同的类别</div>
+          ) : (
+            Object.entries(compare).map(([cat, p]) => (
+              <div key={cat} style={{ marginBottom: 6 }}>
+                <span className="muted">{CATEGORY_LABELS[cat]}：</span>
+                {describePaired(p, label(byScoreId.get(picked[0])), label(byScoreId.get(picked[1])))}
+              </div>
+            ))
+          )}
+        </div>
+      ) : null}
+
+      <div className="card flush">
+        {loading ? (
+          <div className="loading" style={{ padding: 40, justifyContent: "center" }}>
+            <span className="spinner" />
+            加载中…
+          </div>
+        ) : rows.length === 0 ? (
+          <div className="empty">
+            <div className="empty-icon">
+              <IconTrophy size={22} />
+            </div>
+            <div className="empty-title">这张榜还没有成绩</div>
+            <div style={{ marginBottom: 16 }}>
+              先勾选各模型的参照通道跑一次完整档，得到原厂基准；再跑各家中转，成绩会自动出现在这里
+            </div>
+            <Link href="/text/new" className="btn btn-primary">
+              <IconPlus size={15} />
+              新建测评
+            </Link>
+          </div>
+        ) : (
+          <div className="table-wrap">
+            <table className="list-table" style={{ whiteSpace: "nowrap" }}>
+              <thead>
+                <tr>
+                  <th style={{ width: 32 }} title="勾选两条成绩做比较" />
+                  <th>通道</th>
+                  <th className="num">代码</th>
+                  <th className="num">工具调用</th>
+                  <th className="num">长上下文</th>
+                  <th className="num">首字延迟</th>
+                  <th className="num">速度</th>
+                  <th className="num">每题成本</th>
+                  <th>与原厂（代码）</th>
+                  <th>真伪</th>
+                  <th>测评时间</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map((row) => {
+                  const rowTier = scoreSort ? (tierOf.get(row.key) ?? null) : undefined;
+                  const separator =
+                    scoreSort && rowTier !== lastTier ? (
+                      <tr key={"t" + row.key}>
+                        <td colSpan={COLS} style={{ background: "var(--surface-2)", fontSize: 12, fontWeight: 600 }}>
+                          {rowTier
+                            ? `第 ${rowTier} 梯队（按${CATEGORY_LABELS[sort]}）`
+                            : `没有${CATEGORY_LABELS[sort]}成绩`}
+                        </td>
+                      </tr>
+                    ) : null;
+                  lastTier = rowTier;
+                  const style = row.verdict ? VERDICT_STYLE[row.verdict] : null;
+                  const long = row.categories.long_context;
+                  return (
+                    <Fragment key={row.score_id}>
+                      {separator}
+                      <tr style={row.stale ? { opacity: 0.55 } : undefined}>
+                        <td>
+                          <input
+                            type="checkbox"
+                            aria-label={`选择 ${label(row)} 做比较`}
+                            checked={picked.includes(row.score_id)}
+                            onChange={() => togglePick(row.score_id)}
+                          />
+                        </td>
+                        <td>
+                          <div style={{ fontWeight: 600, display: "flex", gap: 6, alignItems: "center" }}>
+                            {label(row)}
+                            {row.is_reference ? (
+                              <span className="badge badge-ok plain">参照 {row.reference_tier} 级</span>
+                            ) : null}
+                          </div>
+                          <div className="muted" style={{ fontSize: 12 }}>
+                            {row.canonical_model}
+                          </div>
+                        </td>
+                        <td className="num">
+                          <Score c={row.categories.code} />
+                        </td>
+                        <td className="num">
+                          <Score c={row.categories.tools} />
+                        </td>
+                        <td className="num">
+                          <Score c={long} />
+                          {long?.effective ? (
+                            <div className="muted" style={{ fontSize: 11 }}>
+                              有效 {long.effective.length}
+                            </div>
+                          ) : null}
+                        </td>
+                        <td className="num">{fmt(row.perf.ttft_p50_ms, 0, " ms")}</td>
+                        <td className="num">{fmt(row.perf.speed_p50_tps, 1, " t/s")}</td>
+                        <td className="num">{fmt(row.perf.cost_per_item, 4)}</td>
+                        <td style={{ fontSize: 13 }}>
+                          {row.is_reference ? (
+                            <span className="muted">基准本身</span>
+                          ) : (
+                            <Diff p={row.vs_reference?.code} />
+                          )}
+                        </td>
+                        <td>
+                          {row.verdict && style ? (
+                            <button
+                              type="button"
+                              className={`badge ${style.badge} plain`}
+                              style={{ border: 0, cursor: "pointer" }}
+                              title="点击查看证据"
+                              onClick={() => setExpanded(expanded === row.score_id ? null : row.score_id)}
+                            >
+                              {row.verdict_label}
+                              {row.verdict_level === "D" ? "（交叉）" : ""}
+                            </button>
+                          ) : (
+                            <span className="muted">—</span>
+                          )}
+                        </td>
+                        <td style={{ fontSize: 13, whiteSpace: "nowrap" }}>
+                          <Link href={`/text/${row.batch_id}`}>{when(row.created_at)}</Link>
+                          {row.stale ? (
+                            <div className="muted" style={{ fontSize: 11 }}>
+                              可能已过时
+                            </div>
+                          ) : null}
+                        </td>
+                        <td>
+                          {row.runs > 1 ? (
+                            <button type="button" className="btn btn-sm" onClick={() => toggleHistory(row)}>
+                              历史 {row.runs} 次
+                            </button>
+                          ) : null}
+                        </td>
+                      </tr>
+                      {expanded === row.score_id ? (
+                        <tr>
+                          <td />
+                          <td colSpan={COLS - 1} style={{ fontSize: 13, whiteSpace: "normal" }}>
+                            {row.verdict_evidence.map((line) => (
+                              <div key={line}>· {line}</div>
+                            ))}
+                          </td>
+                        </tr>
+                      ) : null}
+                      {expanded === row.score_id + ":h" ? (
+                        <tr>
+                          <td />
+                          <td colSpan={COLS - 1}>
+                            {!history[row.score_id] ? (
+                              <span className="muted">加载中…</span>
+                            ) : (
+                              <table className="list-table" style={{ fontSize: 13 }}>
+                                <thead>
+                                  <tr>
+                                    <th>时间</th>
+                                    <th className="num">代码</th>
+                                    <th className="num">工具调用</th>
+                                    <th className="num">长上下文</th>
+                                    <th>真伪</th>
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {history[row.score_id].map((h) => (
+                                    <tr key={h.score_id}>
+                                      <td>
+                                        <Link href={`/text/${h.batch_id}`}>{when(h.created_at)}</Link>
+                                      </td>
+                                      <td className="num">{fmt(h.categories.code?.score, 1)}</td>
+                                      <td className="num">{fmt(h.categories.tools?.score, 1)}</td>
+                                      <td className="num">{fmt(h.categories.long_context?.score, 1)}</td>
+                                      <td>{h.verdict_label || "—"}</td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            )}
+                          </td>
+                        </tr>
+                      ) : null}
+                    </Fragment>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+      {rows.length ? (
+        <div className="hint" style={{ marginTop: 10 }}>
+          分数是各题通过率的平均（0 到 100），下方小字是 95% 置信区间；勾选任意两行看配对比较；成绩超过 30 天标灰。
+        </div>
+      ) : null}
+    </div>
+  );
+}

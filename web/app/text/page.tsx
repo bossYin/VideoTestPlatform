@@ -32,7 +32,7 @@ export default function TextBatchesPage() {
         <div>
           <div className="eyebrow">代码生成 / 模型测评</div>
           <h1 className="title">代码生成模型测评</h1>
-          <div className="subtitle">用同一套题对比中转通道与参照通道，看模型是否被替换、掺水或注入</div>
+          <div className="subtitle">每次测评的报告；跨批次的长期排名看「榜单」</div>
         </div>
         <Link href="/text/new" className="btn btn-primary">
           <IconPlus size={15} />

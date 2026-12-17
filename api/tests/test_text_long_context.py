@@ -225,7 +225,7 @@ async def test_truncating_relay_is_detected(admin_client, session):
     )
     try:
         ids = await setup_channels(admin_client)
-        resp = await create(admin_client, [ids["target"]], suite_id="long-mini")
+        resp = await create(admin_client, [ids["target"], ids["ref"]], suite_id="long-mini")
         assert resp.status_code == 201, resp.text
         assert resp.json()["job_count"] == 2 * 9
         batch_id = resp.json()["batch_id"]

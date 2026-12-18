@@ -4,7 +4,7 @@ from typing import Literal
 
 import httpx
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..adapters.base import ProviderError
@@ -19,7 +19,7 @@ from ..core.crypto import decrypt, encrypt, mask
 from ..core.db import get_session
 from ..core.errors import AppError
 from ..deps import get_current_user, require_admin
-from ..models.orm import AuditLog, Job, Provider, ProviderModel, User
+from ..models.orm import AuditLog, Job, Provider, ProviderModel, TextScore, User
 from ..schemas.providers import (
     EXTRA_FIELDS,
     ModelCreate,
@@ -30,6 +30,7 @@ from ..schemas.providers import (
 from ..services import purge
 from ..services.provider_config import to_config
 from ..textbench.adapters import build_text_adapter
+from ..textbench.service import canonical_of
 
 router = APIRouter()
 models_router = APIRouter()
@@ -382,6 +383,7 @@ async def update_model(
     model = await session.get(ProviderModel, model_id)
     if model is None:
         raise AppError("NOT_FOUND", "模型不存在", 404)
+    canonical_before = canonical_of(model)
 
     for field in (
         "alias",
@@ -414,6 +416,14 @@ async def update_model(
     if "context_window" in payload.model_fields_set:
         model.context_window = payload.context_window
     _check_reference(model)
+    # 标准模型名变了（含清空后回落到上游模型名）：已存的榜单成绩跟着改，
+    # 否则榜单按旧名、画廊按新名分组，同一个模型会拆成两张卡
+    if canonical_of(model) != canonical_before:
+        await session.execute(
+            update(TextScore)
+            .where(TextScore.provider_model_id == model.id)
+            .values(canonical_model=canonical_of(model))
+        )
 
     session.add(
         AuditLog(

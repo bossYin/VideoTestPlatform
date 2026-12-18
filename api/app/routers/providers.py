@@ -27,6 +27,7 @@ from ..schemas.providers import (
     ProviderCreate,
     ProviderUpdate,
 )
+from ..services import purge
 from ..services.provider_config import to_config
 from ..textbench.adapters import build_text_adapter
 
@@ -255,16 +256,21 @@ async def update_provider(
     return _provider_out(provider)
 
 
-@router.delete("/{provider_id}", status_code=204)
-async def disable_provider(
+@router.delete("/{provider_id}")
+async def delete_provider(
     provider_id: int,
     admin: User = Depends(require_admin),
     session: AsyncSession = Depends(get_session),
-) -> None:
+) -> dict:
+    """彻底删除平台、它的所有模型和全部记录；只想暂时不用请改为停用（PATCH enabled=false）。"""
     provider = await _get_provider(session, provider_id)
-    provider.enabled = False
-    session.add(AuditLog(user_id=admin.id, action="disable_provider", target=provider.name))
+    name = provider.name
+    counts = await purge.purge_provider(session, provider)
+    session.add(
+        AuditLog(user_id=admin.id, action="delete_provider", target=name, detail_json=counts)
+    )
     await session.commit()
+    return counts
 
 
 @router.post("/{provider_id}/probe")
@@ -422,21 +428,20 @@ async def update_model(
     return _model_out(model)
 
 
-@models_router.delete("/{model_id}", status_code=204)
-async def disable_model(
+@models_router.delete("/{model_id}")
+async def delete_model(
     model_id: int,
     admin: User = Depends(require_admin),
     session: AsyncSession = Depends(get_session),
-) -> None:
+) -> dict:
+    """彻底删除模型和它的全部记录（任务、生成的文件、成绩），删空的批次一起删。"""
     model = await session.get(ProviderModel, model_id)
     if model is None:
         raise AppError("NOT_FOUND", "模型不存在", 404)
-    model.enabled = False
+    target = f"{model.provider_id}/{model.alias}"
+    counts = await purge.purge_models(session, [model.id])
     session.add(
-        AuditLog(
-            user_id=admin.id,
-            action="disable_model",
-            target=f"{model.provider_id}/{model.alias}",
-        )
+        AuditLog(user_id=admin.id, action="delete_model", target=target, detail_json=counts)
     )
     await session.commit()
+    return counts

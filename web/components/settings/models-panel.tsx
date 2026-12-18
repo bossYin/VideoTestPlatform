@@ -202,6 +202,28 @@ export default function ModelsPanel({ version }: { version: number }) {
     }
   }
 
+  async function remove(model: ModelInfo) {
+    if (providerId === null) return;
+    if (
+      !window.confirm(
+        "彻底删除模型「" +
+          model.alias +
+          "」？它的调用记录、生成的视频和图、榜单成绩都会一起删除，不能恢复。只想暂时不用请点「停用」。"
+      )
+    )
+      return;
+    setError("");
+    setMessage("");
+    try {
+      await api("/api/models/" + model.id, { method: "DELETE" });
+      if (form?.id === model.id) setForm(null);
+      setMessage("已删除「" + model.alias + "」");
+      await loadModels(providerId);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "删除失败");
+    }
+  }
+
   async function toggle(model: ModelInfo) {
     if (providerId === null) return;
     try {
@@ -521,6 +543,9 @@ export default function ModelsPanel({ version }: { version: number }) {
                     </button>
                     <button className={"btn btn-sm" + (m.enabled ? " btn-danger" : "")} onClick={() => toggle(m)}>
                       {m.enabled ? "停用" : "启用"}
+                    </button>
+                    <button className="btn btn-sm btn-danger" onClick={() => remove(m)}>
+                      删除
                     </button>
                   </div>
                 </td>

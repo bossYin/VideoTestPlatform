@@ -2,11 +2,20 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { channelRating, Drawings } from "../../lib/text";
+import { channelRating, DrawingChannel, Drawings } from "../../lib/text";
 import { RateFn, SvgRow, SvgZoom, SvgZoomTarget } from "../../components/svg-view";
 
 /** 榜单下方的画廊（T7b）：每个通道最近画的图一行，按人工评分从高到低，没评过的排在最后。 */
-export function RatedGallery({ drawings, onRate }: { drawings: Drawings | null; onRate: RateFn }) {
+export function RatedGallery({
+  drawings,
+  onRate,
+  onRemove,
+}: {
+  drawings: Drawings | null;
+  onRate: RateFn;
+  // 只有管理员传：从画廊删掉这个通道画过的全部图
+  onRemove?: (channel: DrawingChannel) => void;
+}) {
   const [zoom, setZoom] = useState<SvgZoomTarget | null>(null);
   if (!drawings || drawings.channels.length === 0) return null;
   const items = drawings.items;
@@ -56,6 +65,11 @@ export function RatedGallery({ drawings, onRate }: { drawings: Drawings | null; 
                 <Link href={`/text/${c.batch_id}`} className="muted" style={{ fontSize: 12, marginLeft: "auto" }}>
                   看这次测评
                 </Link>
+                {onRemove ? (
+                  <button type="button" className="btn btn-sm btn-danger" onClick={() => onRemove(c)}>
+                    删除
+                  </button>
+                ) : null}
               </div>
               <SvgRow items={items} channel={c.key} label={label} onZoom={setZoom} onRate={onRate} maxTileWidth={300} />
             </div>

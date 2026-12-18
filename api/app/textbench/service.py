@@ -468,7 +468,10 @@ async def batch_report(
         )
     # 绘图档位只有 SVG，没有能力分，也不写榜单成绩
     if done and batch.tier != DRAW_TIER:
-        if await scores.has_scores(session, batch.id):
+        # scores_removed：管理员从榜单删过这个批次的成绩，不再重新写入
+        if (batch.stats_json or {}).get("scores_removed") or await scores.has_scores(
+            session, batch.id
+        ):
             # 结论以批次结束时写入的为准，之后新增的基准不改变旧报告
             saved = await scores.saved_verdicts(session, batch.id)
             for channel in channels:

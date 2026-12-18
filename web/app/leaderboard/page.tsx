@@ -89,7 +89,8 @@ function when(iso: string | null): string {
 export default function LeaderboardPage() {
   const router = useRouter();
   const [suites, setSuites] = useState<Suite[]>([]);
-  const [suiteId, setSuiteId] = useState("default");
+  // 题库列表加载完再定：有私有正式题库时默认看它，内置 default 只用于演示
+  const [suiteId, setSuiteId] = useState("");
   const [version, setVersion] = useState<string>("");
   const [tier, setTier] = useState("full");
   const [board, setBoard] = useState<Board | null>(null);
@@ -120,11 +121,19 @@ export default function LeaderboardPage() {
 
   useEffect(() => {
     api<Suite[]>("/api/text/suites")
-      .then((s) => setSuites(s.filter((x) => !x.error)))
-      .catch(handle);
+      .then((s) => {
+        const ok = s.filter((x) => !x.error);
+        setSuites(ok);
+        setSuiteId((cur) => cur || (ok.find((x) => x.id !== "default") ?? ok[0])?.id || "default");
+      })
+      .catch((err) => {
+        setSuiteId((cur) => cur || "default");
+        handle(err);
+      });
   }, [handle]);
 
   useEffect(() => {
+    if (!suiteId) return;
     setLoading(true);
     const params = new URLSearchParams({ suite_id: suiteId, tier });
     if (version) params.set("version", version);
@@ -141,6 +150,7 @@ export default function LeaderboardPage() {
   }, [suiteId, version, tier, handle]);
 
   useEffect(() => {
+    if (!suiteId) return;
     setDrawings(null);
     api<Drawings>(`/api/text/leaderboard/drawings?suite_id=${encodeURIComponent(suiteId)}`)
       .then(setDrawings)

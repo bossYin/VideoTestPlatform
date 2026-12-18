@@ -123,7 +123,7 @@ export default function NewTextBatchPage() {
       <div className="topbar">
         <div>
           <div className="eyebrow">
-            <Link href="/text">模型测评</Link> / 新建测评
+            代码生成 / 新建测评
           </div>
           <h1 className="title">新建代码生成模型测评</h1>
           <div className="subtitle">勾选要测的通道，只跑勾选的；和原厂比较用榜单上已有的原厂基准</div>

@@ -861,7 +861,7 @@ export default function TextReportPage() {
       <div className="topbar">
         <div>
           <div className="eyebrow">
-            <Link href="/text">模型测评</Link> / 报告
+            <Link href="/text">历史记录</Link> / 报告
           </div>
           <h1 className="title">{report?.name || "测评报告"}</h1>
           {report ? (

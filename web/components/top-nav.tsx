@@ -29,7 +29,9 @@ export default function TopNav() {
   }
 
   const batchesActive = pathname === "/runs" || pathname.startsWith("/runs/") || pathname === "/compare";
-  const textActive = pathname === "/text" || pathname.startsWith("/text/");
+  const textNewActive = pathname === "/text/new";
+  // 历史记录：测评列表和每次测评的报告
+  const textHistoryActive = pathname === "/text" || (pathname.startsWith("/text/") && !textNewActive);
 
   const name = user ? user.display_name || user.username : "";
 
@@ -56,9 +58,13 @@ export default function TopNav() {
           <IconTrophy size={17} />
           <span>榜单</span>
         </Link>
-        <Link href="/text" className={"sb-link" + (textActive ? " active" : "")}>
+        <Link href="/text/new" className={"sb-link" + (textNewActive ? " active" : "")}>
+          <IconPlus size={17} />
+          <span>新建测评</span>
+        </Link>
+        <Link href="/text" className={"sb-link" + (textHistoryActive ? " active" : "")}>
           <IconBook size={17} />
-          <span>模型测评</span>
+          <span>历史记录</span>
         </Link>
       </nav>
 

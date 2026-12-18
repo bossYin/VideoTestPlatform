@@ -30,8 +30,8 @@ export default function TextBatchesPage() {
     <div className="shell">
       <div className="topbar">
         <div>
-          <div className="eyebrow">代码生成 / 模型测评</div>
-          <h1 className="title">代码生成模型测评</h1>
+          <div className="eyebrow">代码生成 / 历史记录</div>
+          <h1 className="title">代码生成测评记录</h1>
           <div className="subtitle">每次测评的报告；跨批次的长期排名看「榜单」</div>
         </div>
         <Link href="/text/new" className="btn btn-primary">

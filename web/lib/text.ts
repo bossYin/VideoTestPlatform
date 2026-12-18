@@ -609,3 +609,11 @@ export function weightsText(weights: Record<string, number>): string {
     .map(([c, w]) => `${CATEGORY_LABELS[c] || c} ${Math.round(w * 100)}%`)
     .join(" + ");
 }
+
+/** 参照通道在榜单上的标记：A 级是原厂官方，B 级是腾讯云（可信云厂商）；不是参照返回 null。 */
+export const REFERENCE_BADGES: Record<string, string> = { A: "原厂", B: "腾讯云" };
+
+export function referenceBadge(isReference: boolean, tier: string | null | undefined): string | null {
+  if (!isReference || !tier) return null;
+  return REFERENCE_BADGES[tier] ?? `参照 ${tier} 级`;
+}

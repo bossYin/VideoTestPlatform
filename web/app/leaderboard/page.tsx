@@ -16,6 +16,7 @@ import {
   Suite,
   VERDICT_STYLE,
   DrawingChannel,
+  referenceBadge,
   Drawings,
   weightsText,
 } from "../../lib/text";
@@ -463,8 +464,10 @@ export default function LeaderboardPage() {
                         <td>
                           <div style={{ fontWeight: 600, display: "flex", gap: 6, alignItems: "center" }}>
                             {label(row)}
-                            {row.is_reference ? (
-                              <span className="badge badge-ok plain">参照 {row.reference_tier} 级</span>
+                            {referenceBadge(row.is_reference, row.reference_tier) ? (
+                              <span className="badge badge-ok plain">
+                                {referenceBadge(row.is_reference, row.reference_tier)}
+                              </span>
                             ) : null}
                           </div>
                           <div className="muted" style={{ fontSize: 12 }}>

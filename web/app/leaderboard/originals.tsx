@@ -19,13 +19,13 @@ function when(iso: string | null | undefined): string {
   return days === 0 ? "今天" : `${days} 天前`;
 }
 
-/** 每个标准模型的原厂：榜单上的参照成绩（A 级优先）和原厂通道最近画的图。 */
+/** 每个标准模型的原厂：只取 A 级参照（官方原厂），云厂商（B 级）不放这里。 */
 function collect(board: Board | null, drawings: Drawings | null): Original[] {
   const byModel = new Map<string, Original>();
   for (const row of board?.rows || []) {
-    if (!row.is_reference) continue;
+    if (!row.is_reference || row.reference_tier !== "A") continue;
     const current = byModel.get(row.canonical_model);
-    if (current?.row && (current.row.reference_tier || "C") <= (row.reference_tier || "C")) continue;
+    if (current?.row) continue;
     byModel.set(row.canonical_model, {
       canonical: row.canonical_model,
       row,
@@ -35,7 +35,7 @@ function collect(board: Board | null, drawings: Drawings | null): Original[] {
     });
   }
   for (const c of drawings?.channels || []) {
-    if (!c.original) continue;
+    if (!c.is_reference || c.reference_tier !== "A") continue;
     const current = byModel.get(c.canonical_model);
     byModel.set(c.canonical_model, {
       canonical: c.canonical_model,
@@ -84,7 +84,7 @@ export function OriginalsCard({
       <div style={{ padding: "18px 20px 6px" }}>
         <h2 className="section-title">原厂基准</h2>
         <div className="card-desc" style={{ margin: 0 }}>
-          各模型原厂（参照通道）的最新成绩和它画的图；下面榜单里「与原厂」和真伪结论都拿它比较
+          各模型官方原厂（A 级参照）的最新成绩和它画的图；云厂商（B 级参照）不放这里，在下面榜单里标「腾讯云」
         </div>
       </div>
       <div style={{ padding: "6px 20px 18px", display: "grid", gap: 12 }}>
@@ -109,7 +109,7 @@ export function OriginalsCard({
                 <div style={{ fontWeight: 700, fontSize: 16 }}>{o.canonical}</div>
                 <div className="muted" style={{ fontSize: 13, marginBottom: 10 }}>
                   {o.label}
-                  {o.tier ? ` · 参照 ${o.tier} 级` : ""}
+                  {" · 原厂"}
                 </div>
                 {o.row ? (
                   <>

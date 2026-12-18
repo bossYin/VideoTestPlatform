@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..core.db import get_session
 from ..core.errors import AppError
-from ..deps import get_current_user
+from ..deps import get_current_user, require_admin
 from ..models.orm import AuditLog, Batch, TextJob, User
 from ..textbench import leaderboard, reviews, service
 from ..textbench.suite import list_suites
@@ -172,6 +172,62 @@ async def leaderboard_drawings(
     session: AsyncSession = Depends(get_session),
 ) -> dict:
     return await leaderboard.drawings(session, suite_id=suite_id, user_id=user.id)
+
+
+@router.delete("/leaderboard/scores")
+async def delete_board_scores(
+    suite_id: str = Query(min_length=1, max_length=64),
+    version: str = Query(min_length=1, max_length=16),
+    tier: str = Query(min_length=1, max_length=16),
+    provider_model_id: int = Query(),
+    admin: User = Depends(require_admin),
+    session: AsyncSession = Depends(get_session),
+) -> dict:
+    """管理员从一张榜上删掉一个通道的成绩。"""
+    removed = await leaderboard.remove_scores(
+        session,
+        suite_id=suite_id,
+        version=version,
+        tier=tier,
+        provider_model_id=provider_model_id,
+    )
+    if removed == 0:
+        raise AppError("NOT_FOUND", "这张榜上没有该通道的成绩", 404)
+    session.add(
+        AuditLog(
+            user_id=admin.id,
+            action="delete_board_scores",
+            target=str(provider_model_id),
+            detail_json={"suite_id": suite_id, "version": version, "tier": tier, "rows": removed},
+        )
+    )
+    await session.commit()
+    return {"removed": removed}
+
+
+@router.delete("/leaderboard/drawings")
+async def delete_board_drawings(
+    suite_id: str = Query(min_length=1, max_length=64),
+    provider_model_id: int = Query(),
+    admin: User = Depends(require_admin),
+    session: AsyncSession = Depends(get_session),
+) -> dict:
+    """管理员从画廊删掉一个通道画过的全部图。"""
+    removed = await leaderboard.remove_drawings(
+        session, suite_id=suite_id, provider_model_id=provider_model_id
+    )
+    if removed == 0:
+        raise AppError("NOT_FOUND", "画廊里没有该通道的图", 404)
+    session.add(
+        AuditLog(
+            user_id=admin.id,
+            action="delete_board_drawings",
+            target=str(provider_model_id),
+            detail_json={"suite_id": suite_id, "jobs": removed},
+        )
+    )
+    await session.commit()
+    return {"removed": removed}
 
 
 class SvgReviewIn(BaseModel):

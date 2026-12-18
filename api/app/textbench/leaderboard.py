@@ -10,7 +10,7 @@ from collections import defaultdict
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..adapters.registry import protocol_info
@@ -351,3 +351,43 @@ async def drawings(
         ),
     )
     return {"channels": channels, "items": gallery, "by_rating": [c["key"] for c in by_rating]}
+
+
+async def remove_scores(
+    session: AsyncSession, *, suite_id: str, version: str, tier: str, provider_model_id: int
+) -> int:
+    """从一张榜上删掉一个通道：删它在这张榜（题库、版本、档位）的全部成绩，旧成绩不会顶上来。
+
+    涉及的批次记下 scores_removed，之后打开旧报告不会把成绩重新写回榜单。调用方负责 commit。
+    """
+    rows = list(
+        await session.scalars(
+            select(TextScore).where(
+                TextScore.suite_id == suite_id,
+                TextScore.suite_version == version,
+                TextScore.tier == tier,
+                TextScore.provider_model_id == provider_model_id,
+            )
+        )
+    )
+    for batch_id in {r.batch_id for r in rows}:
+        batch = await session.get(Batch, batch_id)
+        if batch is not None:
+            batch.stats_json = {**(batch.stats_json or {}), "scores_removed": True}
+    for row in rows:
+        await session.delete(row)
+    return len(rows)
+
+
+async def remove_drawings(session: AsyncSession, *, suite_id: str, provider_model_id: int) -> int:
+    """从画廊删掉一个通道：删它在这个题库画过的全部 SVG（含评分），旧图不会顶上来。调用方负责 commit。"""
+    batch_ids = select(Batch.id).where(Batch.suite_id == suite_id)
+    result = await session.execute(
+        delete(TextJob).where(
+            TextJob.category == "svg",
+            TextJob.provider_model_id == provider_model_id,
+            TextJob.batch_id.in_(batch_ids),
+            TextJob.status.in_(("succeeded", "failed", "cancelled")),
+        )
+    )
+    return int(result.rowcount or 0)

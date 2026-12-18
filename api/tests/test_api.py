@@ -182,7 +182,7 @@ async def test_create_batch_validates_model_capabilities(admin_client, overrides
 async def test_create_batch_rejects_disabled_provider(admin_client):
     provider = await create_provider(admin_client)
     model = await create_model(admin_client, provider["id"])
-    await admin_client.delete(f"/api/providers/{provider['id']}")
+    await admin_client.patch(f"/api/providers/{provider['id']}", json={"enabled": False})
     resp = await admin_client.post(
         "/api/batches", json=batch_payload(provider["id"], [model["id"]])
     )

@@ -149,7 +149,7 @@ async def test_delete_video_model_removes_files(admin_client, session):
         "/api/batches", json=batch_payload(provider["id"], [model["id"]])
     )
     assert resp.status_code == 201, resp.text
-    batch_id = resp.json()["id"]
+    batch_id = resp.json()["batch_id"]
     jobs = (await session.scalars(select(Job).where(Job.batch_id == batch_id))).all()
     for item in jobs:
         item.status = "succeeded"

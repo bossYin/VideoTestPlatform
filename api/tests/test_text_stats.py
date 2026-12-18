@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import random
 
+import pytest
+
 from app.textbench import stats
 from app.textbench.stats import all_pairs, bootstrap_ci, category_score, describe, paired, rank
 
@@ -126,17 +128,17 @@ def _rates(n: int, passed: int) -> dict[str, float]:
     return {f"q{i}": 1.0 if i < passed else 0.0 for i in range(n)}
 
 
-def test_composite_weights_code_half():
+def test_composite_weights_code_sixty_percent():
     w = stats.weights_for(["code", "tools", "long_context"])
-    assert w == {"code": 0.5, "tools": 0.25, "long_context": 0.25}
+    assert w == pytest.approx({"code": 0.6, "tools": 0.3, "long_context": 0.1})
     # 题库没有长上下文时在剩下的类别里归一
-    assert stats.weights_for(["code", "tools"]) == {"code": 2 / 3, "tools": 1 / 3}
+    assert stats.weights_for(["code", "tools"]) == pytest.approx({"code": 2 / 3, "tools": 1 / 3})
     data = {"code": _rates(10, 8), "tools": _rates(20, 20), "long_context": _rates(4, 0)}
     result = stats.composite_score(data, w)
-    # 0.5 × 80 + 0.25 × 100 + 0.25 × 0，按类别加权而不是按题数平均
-    assert result["score"] == 65.0 and result["items"] == 34
+    # 0.6 × 80 + 0.3 × 100 + 0.1 × 0，按类别加权而不是按题数平均
+    assert result["score"] == 78.0 and result["items"] == 34
     low, high = result["ci"]
-    assert low <= 65.0 <= high
+    assert low <= 78.0 <= high
     # 同样的数据区间不变
     assert stats.composite_score(data, w)["ci"] == result["ci"]
 

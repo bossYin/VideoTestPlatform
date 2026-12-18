@@ -23,7 +23,8 @@ from ..core.config import settings
 BUILTIN_DIR = Path(__file__).parent / "suites"
 CATEGORIES = ("fingerprint", "code", "tools", "long_context", "svg")
 VERSION_LENGTH = 12
-# 出题校准用的内置档位：全部代码题、每题 1 次（docs/11 · 11.8）
+# 出题校准用的内置档位：每题 1 次（docs/11 · 11.8）。完整档的代码题按标签选题时，
+# 校准只跑完整档那些题；否则跑全部代码题。
 CALIBRATE_TIER = "calibrate"
 CALIBRATE_SAMPLES = 1
 # 内置的「绘图」档位：只画 SVG（鹈鹕测试），每题画一张，几分钟出图，不算能力分、不进榜单排名
@@ -89,9 +90,19 @@ class Suite:
             tiers[CALIBRATE_TIER] = Tier(
                 key=CALIBRATE_TIER,
                 label="校准",
-                categories={"code": CategoryPlan(count=None, samples=CALIBRATE_SAMPLES)},
+                categories={
+                    "code": CategoryPlan(
+                        count=None, samples=CALIBRATE_SAMPLES, tags=self._full_code_tags()
+                    )
+                },
             )
         return tiers
+
+    def _full_code_tags(self) -> tuple[str, ...] | None:
+        """完整档的代码题标签；没有完整档或没写标签时返回 None（即全部代码题）。"""
+        full = self.tiers.get("full")
+        plan = full.categories.get("code") if full else None
+        return plan.tags if plan else None
 
     def select(self, tier_key: str) -> list[tuple[ProbeItem, int]]:
         """按档位选题：返回 (题目, 采样次数)。题目自己写了 samples 时以题目为准（校准档除外）。"""

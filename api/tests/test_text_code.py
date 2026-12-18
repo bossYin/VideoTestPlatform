@@ -281,6 +281,21 @@ def test_tier_selects_code_items_by_tag(tmp_path):
     suite = load_suite(tmp_path)
     assert [i.probe_id for i, _ in suite.select("quick")] == ["code/a", "code/c"]
     assert [i.probe_id for i, _ in suite.select("full")] == ["code/b"]
+    # 校准档跟着完整档的标签走，而且不受完整档 count 限制
+    assert [i.probe_id for i, _ in suite.select("calibrate")] == ["code/b", "code/c"]
+
+
+def test_calibrate_tier_runs_all_code_without_full_tags(tmp_path):
+    (tmp_path / "suite.yaml").write_text(
+        "tiers:\n  full:\n    categories:\n      code: {count: 1, samples: 1}\n", encoding="utf-8"
+    )
+    (tmp_path / "code").mkdir()
+    body = "    prompt: p\n    tests: ['assert True']\n"
+    (tmp_path / "code" / "a.yaml").write_text(
+        f"items:\n  - id: a\n{body}  - id: b\n    tags: [big]\n{body}", encoding="utf-8"
+    )
+    suite = load_suite(tmp_path)
+    assert [i.probe_id for i, _ in suite.select("calibrate")] == ["code/a", "code/b"]
 
 
 def test_tier_tags_must_be_strings(tmp_path):

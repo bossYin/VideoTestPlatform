@@ -1,0 +1,151 @@
+# 大任务和推理题的公开示例：按通过的测试比例给分（scoring: partial）。
+# 正式题库里的大任务有 50 到 100 条测试，这里只是演示格式。
+items:
+  - id: kv-transactions
+    type: project
+    difficulty: hard
+    scoring: partial
+    max_tokens: 16384
+    entry: KVStore
+    prompt: |
+      实现一个支持嵌套事务的内存键值库 `KVStore`：
+
+      - `set(key, value)`、`get(key)`（不存在返回 `None`）、`delete(key)`（不存在时什么也不做）；
+      - `count(value)`：当前有多少个键的值等于 `value`；
+      - `begin()` 开始一个事务，事务可以嵌套；
+      - `rollback()` 撤销最内层事务里的全部修改，没有事务时抛出 `RuntimeError`；
+      - `commit()` 提交**全部**事务（所有层的修改都生效，不能再回滚），没有事务时抛出 `RuntimeError`；
+      - `count` 必须平均 O(1)。
+    tests:
+      - |
+        s = KVStore()
+        s.set("a", 1)
+        assert s.get("a") == 1 and s.get("b") is None
+      - |
+        s = KVStore()
+        s.set("a", 1); s.delete("a"); s.delete("nope")
+        assert s.get("a") is None
+      - |
+        s = KVStore()
+        s.set("a", 1); s.set("b", 1); s.set("c", 2)
+        assert s.count(1) == 2 and s.count(2) == 1 and s.count(3) == 0
+      - |
+        s = KVStore()
+        s.set("a", 1); s.begin(); s.set("a", 2)
+        assert s.get("a") == 2
+        s.rollback()
+        assert s.get("a") == 1
+      - |
+        s = KVStore()
+        s.begin(); s.set("a", 1); s.begin(); s.set("a", 2); s.rollback()
+        assert s.get("a") == 1
+        s.rollback()
+        assert s.get("a") is None
+      - |
+        s = KVStore()
+        s.set("a", 1); s.begin(); s.delete("a")
+        assert s.count(1) == 0
+        s.rollback()
+        assert s.get("a") == 1 and s.count(1) == 1
+      - |
+        s = KVStore()
+        s.begin(); s.set("a", 1); s.begin(); s.set("b", 2); s.commit()
+        assert s.get("a") == 1 and s.get("b") == 2
+        with raises(RuntimeError):
+            s.rollback()
+      - |
+        s = KVStore()
+        with raises(RuntimeError):
+            s.rollback()
+        with raises(RuntimeError):
+            s.commit()
+      - |
+        s = KVStore()
+        s.set("a", 1); s.begin(); s.set("a", 2); s.set("a", 3); s.rollback()
+        assert s.get("a") == 1 and s.count(3) == 0 and s.count(1) == 1
+      - |
+        import time
+        s = KVStore()
+        for i in range(20000):
+            s.set(i, i % 3)
+        t = time.time()
+        for _ in range(20000):
+            s.count(1)
+        assert time.time() - t < 0.5
+    solution: |
+      class KVStore:
+          _MISSING = object()
+
+          def __init__(self):
+              self._data = {}
+              self._counts = {}
+              self._undo = []
+
+          def _write(self, key, value):
+              old = self._data.get(key, self._MISSING)
+              if self._undo:
+                  self._undo[-1].append((key, old))
+              if old is not self._MISSING:
+                  self._counts[old] -= 1
+              if value is self._MISSING:
+                  self._data.pop(key, None)
+              else:
+                  self._data[key] = value
+                  self._counts[value] = self._counts.get(value, 0) + 1
+
+          def set(self, key, value):
+              self._write(key, value)
+
+          def get(self, key):
+              return self._data.get(key)
+
+          def delete(self, key):
+              if key in self._data:
+                  self._write(key, self._MISSING)
+
+          def count(self, value):
+              return self._counts.get(value, 0)
+
+          def begin(self):
+              self._undo.append([])
+
+          def rollback(self):
+              if not self._undo:
+                  raise RuntimeError("no transaction")
+              log = self._undo.pop()
+              saved, self._undo = self._undo, []
+              for key, old in reversed(log):
+                  self._write(key, old)
+              self._undo = saved
+
+          def commit(self):
+              if not self._undo:
+                  raise RuntimeError("no transaction")
+              self._undo = []
+
+  - id: seating-puzzle
+    type: reasoning
+    difficulty: medium
+    scoring: partial
+    entry: answer
+    prompt: |
+      五个人 A、B、C、D、E 从左到右坐成一排（座位 1 到 5）：
+
+      1. A 不坐在两端；
+      2. B 坐在 C 的左边（不一定相邻）；
+      3. D 和 E 相邻；
+      4. C 坐在座位 5；
+      5. A 和 D 不相邻；
+      6. B 不坐在座位 1，E 也不坐在座位 1；
+      7. A 坐在 B 的左边。
+
+      写一个函数 `answer()`，直接返回你推理出的唯一座位安排：一个字典，键是人名，值是座位号，例如 `{"A": 1, ...}`。
+    tests:
+      - assert answer()["C"] == 5
+      - assert answer()["A"] == 3
+      - assert answer()["B"] == 4
+      - assert answer()["D"] == 1
+      - assert answer()["E"] == 2
+    solution: |
+      def answer():
+          return {"D": 1, "E": 2, "A": 3, "B": 4, "C": 5}

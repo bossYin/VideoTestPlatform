@@ -104,6 +104,12 @@ async def test_ranking_tiers_and_saved_scores(admin_client, session, tools_suite
     assert channels[twin]["vs_reference"]["tools"]["direction"] == "same"
     # 置信区间：全对的通道区间就是 [100, 100]
     assert channels[ids["ref"]]["tools"]["ci"] == [100.0, 100.0]
+    # 综合得分表：只有工具题时综合分就是工具分；和原厂比较综合分
+    assert report["weights"] == {"tools": 1.0}
+    assert channels[ids["ref"]]["composite"]["score"] == 100.0
+    assert channels[ids["target"]]["composite"]["score"] == 0.0
+    assert channels[ids["ref"]]["vs_reference_composite"] is None
+    assert channels[ids["target"]]["vs_reference_composite"]["direction"] == "lower"
 
     # 再次打开报告不会重复写成绩
     await admin_client.get(f"/api/text/batches/{batch_id}")

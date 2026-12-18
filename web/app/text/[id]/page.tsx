@@ -11,8 +11,6 @@ import {
   Channel,
   CATEGORY_LABELS,
   CODE_TYPE_LABELS,
-  describePaired,
-  flipPaired,
   Paired,
   SCORE_CATEGORIES,
   VERDICT_STYLE,
@@ -34,6 +32,7 @@ import {
   tierLabel,
   TOKENIZER_LABELS,
   VERDICT_LABELS,
+  weightsText,
 } from "../../../lib/text";
 import { galleryChannels, SvgRow, SvgZoom, SvgZoomTarget, useSvgRatings } from "../../../components/svg-view";
 import { IconArrowLeft, IconStop } from "../../../components/icons";
@@ -282,128 +281,80 @@ function VerdictCard({ report }: { report: TextReport }) {
   );
 }
 
-function ComparisonCard({ report }: { report: TextReport }) {
+// 综合得分表：每个通道一行，只测一个通道时就一行，不排名次
+function ScoreSummaryCard({ report }: { report: TextReport }) {
   const present = SCORE_CATEGORIES.filter((cat) => report.channels.some((c) => c[cat]));
-  const [category, setCategory] = useState<string>("");
-  const [pairA, setPairA] = useState<string>("");
-  const [pairB, setPairB] = useState<string>("");
   if (report.calibration || present.length === 0) return null;
-  const active = present.includes(category as (typeof present)[number]) ? category : present[0];
-  const byKey = new Map(report.channels.map((c) => [String(c.provider_model_id), c]));
-  const label = (key: string) => {
-    const c = byKey.get(key);
-    return c ? `${c.provider_name} / ${c.alias}` : key;
-  };
-  const data = report.comparison?.[active];
-  const keys = data ? data.ranking.map((r) => r.key) : [];
-  const a = pairA || keys[0] || "";
-  const b = pairB || keys[1] || "";
-  let pairText = "";
-  if (data && a && b && a !== b) {
-    const direct = data.pairs.find((p) => p.a === a && p.b === b);
-    const reverse = data.pairs.find((p) => p.a === b && p.b === a);
-    const result = direct || (reverse ? flipPaired(reverse) : null);
-    pairText = result ? describePaired(result, label(a), label(b)) : "";
-  }
+  const done = report.status === "done" || report.status === "partial";
+  const composite = (c: Channel) => c.composite?.score ?? null;
+  const rows = [...report.channels].sort((x, y) => {
+    const a = composite(x);
+    const b = composite(y);
+    if (a === null && b === null) return 0;
+    if (a === null) return 1;
+    if (b === null) return -1;
+    return b - a;
+  });
   return (
     <div className="card flush" style={{ marginBottom: 16 }}>
       <div style={{ padding: "18px 20px 6px" }}>
-        <h2 className="section-title">能力对比</h2>
+        <h2 className="section-title">综合得分</h2>
         <div className="card-desc" style={{ margin: 0 }}>
-          得分下方是 95% 置信区间（按题重抽样）。两个通道逐题配对比较，区间不含 0
-          才算显著；和第一名差异不显著的都算第一梯队，以此类推。快速档题少，区间很宽，结论以完整档为准
-        </div>
-        <div className="chip-row" style={{ marginTop: 10 }}>
-          {present.map((cat) => (
-            <button
-              key={cat}
-              type="button"
-              className={`chip${cat === active ? " active" : ""}`}
-              onClick={() => setCategory(cat)}
-            >
-              {CATEGORY_LABELS[cat]}
-            </button>
-          ))}
+          综合分 = {report.weights ? weightsText(report.weights) : "各类得分加权"}；得分下方是 95%
+          置信区间（按题重抽样）。快速档题少，区间很宽，结论以完整档为准；多个通道的排名和梯队看「榜单」
         </div>
       </div>
-      {!data ? (
-        <div className="muted" style={{ padding: "8px 20px 18px" }}>
-          批次完成后计算排名、梯队和显著性
-        </div>
-      ) : (
-        <>
-          <div className="table-wrap">
-            <table className="list-table">
-              <thead>
-                <tr>
-                  <th className="num">名次</th>
-                  <th>梯队</th>
-                  <th>通道</th>
-                  <th className="num">得分</th>
-                  <th className="num">题数</th>
-                  <th>与第一名</th>
-                  <th>与原厂</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.ranking.map((row) => {
-                  const c = byKey.get(row.key);
+      <div className="table-wrap">
+        <table className="list-table">
+          <thead>
+            <tr>
+              <th>通道</th>
+              <th className="num">综合</th>
+              {present.map((cat) => (
+                <th key={cat} className="num">
+                  {CATEGORY_LABELS[cat]}
+                </th>
+              ))}
+              <th>与原厂（综合）</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((c) => (
+              <tr key={c.provider_model_id}>
+                <td>{channelName(c)}</td>
+                <td className="num" style={{ fontSize: 16, fontWeight: 600 }}>
+                  {c.composite && c.composite.score !== null ? (
+                    <ScoreWithCi score={c.composite.score} ci={c.composite.ci} />
+                  ) : (
+                    <span className="muted" style={{ fontSize: 13, fontWeight: 400 }}>
+                      {c.composite?.missing?.length
+                        ? `缺${c.composite.missing.map((m) => CATEGORY_LABELS[m] || m).join("、")}`
+                        : "-"}
+                    </span>
+                  )}
+                </td>
+                {present.map((cat) => {
+                  const part = c[cat];
                   return (
-                    <tr key={row.key}>
-                      <td className="num">{row.rank ?? "-"}</td>
-                      <td>
-                        {row.tier ? (
-                          <span className={row.tier === 1 ? "badge badge-ok" : "badge badge-pending"}>
-                            第 {row.tier} 梯队
-                          </span>
-                        ) : (
-                          <span className="muted">-</span>
-                        )}
-                      </td>
-                      <td>{c ? channelName(c) : row.key}</td>
-                      <td className="num" style={{ fontSize: 16, fontWeight: 600 }}>
-                        <ScoreWithCi score={row.score} ci={row.ci} />
-                      </td>
-                      <td className="num">{row.items}</td>
-                      <td style={{ fontSize: 13 }}>
-                        {row.vs_leader ? <PairedShort p={row.vs_leader} /> : <span className="muted">第一名</span>}
-                      </td>
-                      <td style={{ fontSize: 13 }}>
-                        {c?.is_reference ? (
-                          <span className="muted">参照本身</span>
-                        ) : (
-                          <PairedShort p={c?.vs_reference?.[active]} />
-                        )}
-                      </td>
-                    </tr>
+                    <td key={cat} className="num">
+                      {part ? <ScoreWithCi score={part.score} ci={part.ci} /> : <span className="muted">-</span>}
+                    </td>
                   );
                 })}
-              </tbody>
-            </table>
-          </div>
-          {keys.length >= 2 ? (
-            <div style={{ padding: "12px 20px 18px", display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-              <span className="muted">任选两个通道比较：</span>
-              <select style={{ width: "auto" }} value={a} onChange={(e) => setPairA(e.target.value)}>
-                {keys.map((k) => (
-                  <option key={k} value={k}>
-                    {label(k)}
-                  </option>
-                ))}
-              </select>
-              <span className="muted">对比</span>
-              <select style={{ width: "auto" }} value={b} onChange={(e) => setPairB(e.target.value)}>
-                {keys.map((k) => (
-                  <option key={k} value={k}>
-                    {label(k)}
-                  </option>
-                ))}
-              </select>
-              <span style={{ fontWeight: 500 }}>{a === b ? "请选两个不同的通道" : pairText}</span>
-            </div>
-          ) : null}
-        </>
-      )}
+                <td style={{ fontSize: 13 }}>
+                  {c.is_reference ? (
+                    <span className="muted">参照本身</span>
+                  ) : !done ? (
+                    <span className="muted">批次完成后计算</span>
+                  ) : (
+                    <PairedShort p={c.vs_reference_composite} />
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }
@@ -458,7 +409,7 @@ function CodeScoreTable({ channels }: { channels: Channel[] }) {
         <h2 className="section-title">代码题得分</h2>
         <div className="card-desc" style={{ margin: 0 }}>
           得分 = 各题通过率的平均（0 到 100），下方小字是 95%
-          置信区间；在沙箱里跑隐藏测试，全部通过才算这次做对。排名和显著性见「能力对比」
+          置信区间；在沙箱里跑隐藏测试，全部通过才算这次做对。综合分见「综合得分」，多个通道的排名看「榜单」
         </div>
       </div>
       <div className="table-wrap">
@@ -933,7 +884,7 @@ export default function TextReportPage() {
 
           {report.calibration ? <CalibrationTable calibration={report.calibration} /> : null}
           <VerdictCard report={report} />
-          <ComparisonCard report={report} />
+          <ScoreSummaryCard report={report} />
           {report.calibration ? null : <CodeScoreTable channels={report.channels} />}
           {report.calibration ? null : <ToolsScoreTable channels={report.channels} />}
           {report.calibration ? null : <LongContextTable channels={report.channels} />}

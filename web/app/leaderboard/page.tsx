@@ -3,7 +3,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { api, ApiError } from "../../lib/api";
+import { api, ApiError, User } from "../../lib/api";
 import {
   Board,
   BoardRow,
@@ -15,6 +15,7 @@ import {
   SCORE_CATEGORIES,
   Suite,
   VERDICT_STYLE,
+  DrawingChannel,
   Drawings,
   weightsText,
 } from "../../lib/text";
@@ -119,6 +120,9 @@ export default function LeaderboardPage() {
   const [providerFilter, setProviderFilter] = useState("");
   const [expanded, setExpanded] = useState<string | null>(null);
   const [history, setHistory] = useState<Record<string, HistoryRow[]>>({});
+  const [isAdmin, setIsAdmin] = useState(false);
+  // 删除记录后加一，重新拉榜单和画廊
+  const [refresh, setRefresh] = useState(0);
 
   const handle = useCallback(
     (err: unknown) => {
@@ -130,6 +134,12 @@ export default function LeaderboardPage() {
     },
     [router],
   );
+
+  useEffect(() => {
+    api<{ user: User }>("/api/auth/me")
+      .then((data) => setIsAdmin(data.user.role === "admin"))
+      .catch(() => setIsAdmin(false));
+  }, []);
 
   useEffect(() => {
     api<Suite[]>("/api/text/suites")
@@ -157,7 +167,7 @@ export default function LeaderboardPage() {
       .catch(handle)
       .finally(() => setLoading(false));
     setExpanded(null);
-  }, [suiteId, version, tier, handle]);
+  }, [suiteId, version, tier, handle, refresh]);
 
   useEffect(() => {
     if (!suiteId) return;
@@ -165,7 +175,7 @@ export default function LeaderboardPage() {
     api<Drawings>(`/api/text/leaderboard/drawings?suite_id=${encodeURIComponent(suiteId)}`)
       .then(setDrawings)
       .catch(handle);
-  }, [suiteId, handle]);
+  }, [suiteId, handle, refresh]);
 
   const rows = useMemo(() => board?.rows || [], [board]);
   const models = useMemo(() => [...new Set(rows.map((r) => r.canonical_model))].sort(), [rows]);
@@ -196,6 +206,39 @@ export default function LeaderboardPage() {
     });
 
   const label = (r: BoardRow | undefined) => (r ? `${r.provider_name} / ${r.alias}` : "");
+
+  async function removeRow(row: BoardRow) {
+    if (!board?.version) return;
+    if (
+      !window.confirm(
+        `从这张榜（${board.version} 版、当前档位）删除「${label(row)}」的全部 ${row.runs} 条成绩？不能恢复；测评记录和报告保留。`,
+      )
+    )
+      return;
+    const params = new URLSearchParams({
+      suite_id: suiteId,
+      version: board.version,
+      tier,
+      provider_model_id: String(row.provider_model_id),
+    });
+    try {
+      await api(`/api/text/leaderboard/scores?${params}`, { method: "DELETE" });
+      setRefresh((n) => n + 1);
+    } catch (err) {
+      handle(err);
+    }
+  }
+
+  async function removeDrawings(c: DrawingChannel) {
+    if (!window.confirm(`从画廊删除「${c.provider_name} / ${c.alias}」画过的全部图和评分？不能恢复。`)) return;
+    const params = new URLSearchParams({ suite_id: suiteId, provider_model_id: String(c.provider_model_id) });
+    try {
+      await api(`/api/text/leaderboard/drawings?${params}`, { method: "DELETE" });
+      setRefresh((n) => n + 1);
+    } catch (err) {
+      handle(err);
+    }
+  }
 
   async function toggleHistory(row: BoardRow) {
     const key = row.score_id + ":h";
@@ -486,11 +529,18 @@ export default function LeaderboardPage() {
                           ) : null}
                         </td>
                         <td>
-                          {row.runs > 1 ? (
-                            <button type="button" className="btn btn-sm" onClick={() => toggleHistory(row)}>
-                              历史 {row.runs} 次
-                            </button>
-                          ) : null}
+                          <div style={{ display: "flex", gap: 6 }}>
+                            {row.runs > 1 ? (
+                              <button type="button" className="btn btn-sm" onClick={() => toggleHistory(row)}>
+                                历史 {row.runs} 次
+                              </button>
+                            ) : null}
+                            {isAdmin ? (
+                              <button type="button" className="btn btn-sm btn-danger" onClick={() => removeRow(row)}>
+                                删除
+                              </button>
+                            ) : null}
+                          </div>
                         </td>
                       </tr>
                       {expanded === row.score_id ? (
@@ -558,7 +608,7 @@ export default function LeaderboardPage() {
           {rateError}
         </div>
       ) : null}
-      <RatedGallery drawings={drawings} onRate={rate} />
+      <RatedGallery drawings={drawings} onRate={rate} onRemove={isAdmin ? removeDrawings : undefined} />
     </div>
   );
 }

@@ -84,6 +84,9 @@ Base：`/api`。全部 JSON，时间 ISO-8601 UTC。登录态走 HttpOnly Cookie
 `GET /api/providers?modality=video|text` 只列出视频生成或代码生成平台；每个平台返回 `modality` 字段。
 `GET /api/providers/protocols` 列出可选协议，每项带 `modality`、默认鉴权头和接口路径。已有平台不能在视频生成和代码生成之间切换协议。
 
+### DELETE /api/providers/{id}、DELETE /api/models/{id}
+仅 admin。彻底删除平台（连同它的所有模型）或单个模型，以及它们的全部记录：视频任务（含生成的文件、质检、评审）、文本任务（含 SVG 评分）、榜单成绩；删完后没有任何任务的批次一起删。不能恢复。返回删除数量 `{"jobs", "text_jobs", "scores", "batches", "files"}`。还有任务在运行时返回 409，先取消相关批次。只想暂时不用时改用 `PATCH` 传 `{"enabled": false}` 停用。（2026-12-18 前这两个 DELETE 是停用。）
+
 ### POST /api/providers/{id}/probe
 发一个最小合法请求（或只做鉴权探测），返回：
 ```json
@@ -100,7 +103,7 @@ Base：`/api`。全部 JSON，时间 ISO-8601 UTC。登录态走 HttpOnly Cookie
 | GET | `/api/providers/{id}/models` | 列表 |
 | POST | `/api/providers/{id}/models` | 新增 |
 | PATCH | `/api/models/{id}` | 修改 |
-| DELETE | `/api/models/{id}` | 停用 |
+| DELETE | `/api/models/{id}` | 彻底删除（admin），见下 |
 
 ```json
 {
@@ -455,6 +458,12 @@ data: {}
 
 ### GET /api/text/leaderboard/compare?a=&b=
 两条成绩（`score_id`）逐类配对比较，另有综合一项 `overall`：`{"a": "...", "b": "...", "categories": {"code": {"diff": 30.0, "ci": [...], "items": 10, "significant": true, "direction": "higher"}}}`。`diff` 是 A 减 B。两条成绩不在同一题库版本时返回 422，不存在时 404。
+
+### DELETE /api/text/leaderboard/scores
+仅 admin。参数：`suite_id`、`version`、`tier`、`provider_model_id`。从这张榜删掉这个通道的全部成绩（不只是最新一条，旧成绩不会顶上来），测评记录和报告保留；涉及的批次记下 `stats_json.scores_removed`，之后打开旧报告不会把成绩重新写回。返回 `{"removed": 条数}`，这张榜上没有该通道时 404。
+
+### DELETE /api/text/leaderboard/drawings
+仅 admin。参数：`suite_id`、`provider_model_id`。删掉这个通道在该题库画过的全部 SVG 及评分（报告里的画廊也一起没了）。返回 `{"removed": 条数}`，没有图时 404。
 
 ### GET /api/text/leaderboard/history
 参数：`provider_model_id`、`suite_id`、`version`、`tier`（默认 `full`）。返回这个通道在这张榜下的历次成绩，最新在前：`[{"score_id", "batch_id", "created_at", "categories", "verdict", "verdict_label"}]`。用来发现间歇性降智或中转偷偷换了上游。

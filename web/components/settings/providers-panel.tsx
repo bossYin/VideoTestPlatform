@@ -237,6 +237,28 @@ export default function ProvidersPanel({ onChanged }: { onChanged?: () => void }
     }
   }
 
+  async function remove(item: Provider) {
+    if (
+      !window.confirm(
+        "彻底删除平台「" +
+          item.name +
+          "」？它的所有模型、调用记录、生成的视频和图、榜单成绩都会一起删除，不能恢复。只想暂时不用请点「停用」。"
+      )
+    )
+      return;
+    setError("");
+    setMessage("");
+    try {
+      await api("/api/providers/" + item.id, { method: "DELETE" });
+      if (form?.id === item.id) setForm(null);
+      setMessage("已删除「" + item.name + "」");
+      await load();
+      onChanged?.();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "删除失败");
+    }
+  }
+
   async function toggle(item: Provider) {
     setError("");
     try {
@@ -509,6 +531,9 @@ export default function ProvidersPanel({ onChanged }: { onChanged?: () => void }
                     </button>
                     <button className={"btn btn-sm" + (item.enabled ? " btn-danger" : "")} onClick={() => toggle(item)}>
                       {item.enabled ? "停用" : "启用"}
+                    </button>
+                    <button className="btn btn-sm btn-danger" onClick={() => remove(item)}>
+                      删除
                     </button>
                   </div>
                 </td>

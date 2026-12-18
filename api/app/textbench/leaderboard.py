@@ -19,6 +19,7 @@ from ..models.orm import Batch, Provider, ProviderModel, TextJob, TextScore
 from . import reviews, stats
 from .probes import svg as svg_probe
 from .scores import CATEGORIES, stored_rates
+from .service import canonical_of
 from .suite import SuiteError, get_suite
 
 # 成绩超过这么久标灰，提示可能已经过时
@@ -298,14 +299,16 @@ async def drawings(
         if latest[job.provider_model_id][0] == job.batch_id:
             by_model[job.provider_model_id].append(job)
 
-    # 每个标准模型的原厂通道：当前标了参照的，A 级优先
+    # 每个标准模型的原厂通道：当前标了参照的，A 级优先。
+    # 标准模型没填的通道按上游模型名归组，和批次页一致，也避免排序时拿 None 比较
+    canonical = {model_id: canonical_of(model) for model_id, (model, _) in info.items()}
     originals: dict[str, ProviderModel] = {}
-    for model, _ in info.values():
+    for model_id, (model, _) in info.items():
         if not (model.is_reference and model.reference_tier in ("A", "B")):
             continue
-        current = originals.get(model.canonical_model)
+        current = originals.get(canonical[model_id])
         if current is None or model.reference_tier < (current.reference_tier or "C"):
-            originals[model.canonical_model] = model
+            originals[canonical[model_id]] = model
 
     channels = []
     for model_id, (model, provider) in info.items():
@@ -315,10 +318,10 @@ async def drawings(
                 "provider_model_id": model_id,
                 "provider_name": provider.name,
                 "alias": model.alias,
-                "canonical_model": model.canonical_model,
+                "canonical_model": canonical[model_id],
                 "is_reference": bool(model.is_reference),
                 "reference_tier": model.reference_tier if model.is_reference else None,
-                "original": originals.get(model.canonical_model) is model,
+                "original": originals.get(canonical[model_id]) is model,
                 "batch_id": latest[model_id][0],
                 "created_at": _iso(latest[model_id][1]),
             }

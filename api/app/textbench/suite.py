@@ -23,9 +23,9 @@ from ..core.config import settings
 BUILTIN_DIR = Path(__file__).parent / "suites"
 CATEGORIES = ("fingerprint", "code", "tools", "long_context", "svg")
 VERSION_LENGTH = 12
-# 出题校准用的内置档位：全部代码题、每题 5 次（docs/11 · 11.8）
+# 出题校准用的内置档位：全部代码题、每题 3 次（docs/11 · 11.8）
 CALIBRATE_TIER = "calibrate"
-CALIBRATE_SAMPLES = 5
+CALIBRATE_SAMPLES = 3
 # 内置的「绘图」档位：只画 SVG（鹈鹕测试），每题画一张，几分钟出图，不算能力分、不进榜单排名
 DRAW_TIER = "draw"
 DRAW_SAMPLES = 1

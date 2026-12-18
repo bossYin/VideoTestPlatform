@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import functools
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
@@ -68,8 +69,13 @@ async def run_async(
     code: str, tests: list[str], *, entry: str | None = None, setup: str = ""
 ) -> ExecResult:
     """在线程里跑沙箱，并限制同时运行的个数，避免占满 CPU、卡住 worker 的事件循环。"""
+    return await in_slot(get_executor().run, code, tests, entry=entry, setup=setup)
+
+
+async def in_slot[T](func: Callable[..., T], *args: Any, **kwargs: Any) -> T:
+    """在线程里执行一次沙箱相关的调用，和 run_async 共用同时运行个数的限制。"""
     global _slots
     if _slots is None:
         _slots = asyncio.Semaphore(max(1, settings.code_max_parallel))
     async with _slots:
-        return await asyncio.to_thread(get_executor().run, code, tests, entry=entry, setup=setup)
+        return await asyncio.to_thread(func, *args, **kwargs)

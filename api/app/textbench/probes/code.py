@@ -1,9 +1,14 @@
-"""代码题探针（docs/11 · 11.5 第 2 类）：模型写代码，沙箱里跑隐藏测试，全部通过才算做对。
+"""代码题探针（docs/11 · 11.5 第 2 类）：模型写代码，沙箱里跑隐藏测试。
+
+默认全部通过才算做对（1 分），否则 0 分；题目写了 `scoring: partial` 时按通过的测试比例给分（大任务、推理题用）。
 
 题目格式（suites/<题库>/code/*.yaml）：
     id          题目 ID
-    type        spec / bugfix / modify / algo / stdlib
+    type        spec / bugfix / modify / algo / stdlib / project（大任务）/ reasoning（推理题）
     difficulty  easy / medium / hard
+    scoring     all（默认，全对才得分）/ partial（按通过比例给分）
+    tags        标签列表（可选），档位可以按标签选题，例如 [quick]
+    max_tokens  这道题的输出上限（可选），大任务要调高
     entry       要实现的函数名（可选，填了会先检查函数是否存在）
     prompt      题意和函数签名
     setup       每条测试前都会执行的公共代码（可选）
@@ -17,12 +22,13 @@ import re
 from typing import Any
 
 from ..adapters.base import ChatRequest, ChatResult
-from ..executor import ExecResult, get_executor, run_async
+from ..executor import ExecResult, get_executor, in_slot
 from ..suite import ProbeItem
 from .base import ModelInfo, output_budget, simple_request
 
 CATEGORY = "code"
-TYPES = ("spec", "bugfix", "modify", "algo", "stdlib")
+TYPES = ("spec", "bugfix", "modify", "algo", "stdlib", "project", "reasoning")
+SCORINGS = ("all", "partial")
 DIFFICULTIES = ("easy", "medium", "hard")
 # 普通模型的上限；思考模型见 base.REASONING_MAX_TOKENS
 CODE_MAX_TOKENS = 8192
@@ -70,6 +76,40 @@ def validate_item(item: ProbeItem) -> None:
         raise ValueError(f"{item.probe_id} 的 type 应为 {' / '.join(TYPES)}")
     if data.get("difficulty") is not None and data.get("difficulty") not in DIFFICULTIES:
         raise ValueError(f"{item.probe_id} 的 difficulty 应为 {' / '.join(DIFFICULTIES)}")
+    if data.get("scoring", "all") not in SCORINGS:
+        raise ValueError(f"{item.probe_id} 的 scoring 应为 {' / '.join(SCORINGS)}")
+
+
+def is_partial(item: ProbeItem) -> bool:
+    return item.data.get("scoring") == "partial"
+
+
+def run_tests(item: ProbeItem, code: str) -> ExecResult:
+    """跑隐藏测试。按比例给分的题如果整体超时或沙箱崩溃，再逐条单独跑，
+    这样一条死循环的测试不会让其他测试的分数一起归零。"""
+    executor = get_executor()
+    tests = list(item.data["tests"])
+    kwargs = {"entry": item.data.get("entry"), "setup": str(item.data.get("setup") or "")}
+    run = executor.run(code, tests, **kwargs)
+    if not is_partial(item) or run.status not in ("timeout", "crash") or len(tests) < 2:
+        return run
+    passed, failures, duration = 0, [], run.duration_ms
+    for index, test in enumerate(tests):
+        one = executor.run(code, [test], **kwargs)
+        duration += one.duration_ms
+        if one.all_passed:
+            passed += 1
+        else:
+            error = one.error or (one.failures[0].get("error") if one.failures else None)
+            failures.append({"index": index, "error": error or one.status})
+    return ExecResult(
+        status="ok",
+        passed=passed,
+        total=len(tests),
+        failures=failures,
+        error=f"整体运行{'超时' if run.status == 'timeout' else '异常退出'}，已逐条重跑",
+        duration_ms=duration,
+    )
 
 
 def self_check(item: ProbeItem) -> ExecResult | None:
@@ -83,6 +123,14 @@ def self_check(item: ProbeItem) -> ExecResult | None:
         entry=item.data.get("entry"),
         setup=str(item.data.get("setup") or ""),
     )
+
+
+def score_of(item: ProbeItem, run: ExecResult) -> float:
+    if is_partial(item):
+        if run.status != "ok" or not run.total:
+            return 0.0
+        return round(run.passed / run.total, 4)
+    return 1.0 if run.all_passed else 0.0
 
 
 def _grade_json(
@@ -107,7 +155,8 @@ def _grade_json(
         error=run.error,
         duration_ms=run.duration_ms,
     )
-    return (1.0 if run.all_passed else 0.0), grade
+    grade["scoring"] = "partial" if is_partial(item) else "all"
+    return score_of(item, run), grade
 
 
 class CodeProbe:
@@ -132,13 +181,7 @@ class CodeProbe:
         code, how = self._prepare(item, result)
         if not code:
             return _grade_json(item, result, code, how, None)
-        run = get_executor().run(
-            code,
-            list(item.data["tests"]),
-            entry=item.data.get("entry"),
-            setup=str(item.data.get("setup") or ""),
-        )
-        return _grade_json(item, result, code, how, run)
+        return _grade_json(item, result, code, how, run_tests(item, code))
 
     async def grade_async(
         self, item: ProbeItem, result: ChatResult
@@ -147,12 +190,7 @@ class CodeProbe:
         code, how = self._prepare(item, result)
         if not code:
             return _grade_json(item, result, code, how, None)
-        run = await run_async(
-            code,
-            list(item.data["tests"]),
-            entry=item.data.get("entry"),
-            setup=str(item.data.get("setup") or ""),
-        )
+        run = await in_slot(run_tests, item, code)
         return _grade_json(item, result, code, how, run)
 
 

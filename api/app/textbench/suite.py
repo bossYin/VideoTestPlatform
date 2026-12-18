@@ -52,6 +52,8 @@ class CategoryPlan:
     # None 表示全部题目
     count: int | None
     samples: int
+    # 只从带这些标签之一的题目里选；None 表示不限
+    tags: tuple[str, ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -102,12 +104,19 @@ class Suite:
             items = self.items.get(category) or []
             if plan is None or not items:
                 continue
+            if plan.tags is not None:
+                items = [i for i in items if set(_tags(i)) & set(plan.tags)]
             picked = items if plan.count is None else _spread(items, plan.count)
             if tier_key == CALIBRATE_TIER:
                 chosen.extend((item, plan.samples) for item in picked)
             else:
                 chosen.extend((item, item.samples or plan.samples) for item in picked)
         return chosen
+
+
+def _tags(item: ProbeItem) -> list[str]:
+    raw = item.data.get("tags") or []
+    return [str(t) for t in raw] if isinstance(raw, list) else [str(raw)]
 
 
 def _spread(items: list[ProbeItem], count: int) -> list[ProbeItem]:
@@ -154,7 +163,14 @@ def _parse_plan(category: str, raw: Any, where: str) -> CategoryPlan:
     samples = raw.get("samples", 1)
     if not isinstance(samples, int) or samples < 1:
         raise SuiteError(f"{where}.{category}.samples 应为正整数")
-    return CategoryPlan(count=None if count == "all" else count, samples=samples)
+    tags = raw.get("tags")
+    if tags is not None:
+        if isinstance(tags, str):
+            tags = [tags]
+        if not isinstance(tags, list) or not tags or not all(isinstance(t, str) for t in tags):
+            raise SuiteError(f"{where}.{category}.tags 应为非空的字符串列表")
+        tags = tuple(tags)
+    return CategoryPlan(count=None if count == "all" else count, samples=samples, tags=tags)
 
 
 def _parse_tiers(raw: Any) -> dict[str, Tier]:

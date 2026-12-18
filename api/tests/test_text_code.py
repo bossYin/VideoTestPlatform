@@ -157,6 +157,7 @@ async def test_grade_async_no_code():
         ({"id": "x", "prompt": "p", "tests": [1]}, "tests"),
         ({"id": "x", "prompt": "p", "tests": ["a"], "type": "quiz"}, "type"),
         ({"id": "x", "prompt": "p", "tests": ["a"], "difficulty": "x"}, "difficulty"),
+        ({"id": "x", "prompt": "p", "tests": ["a"], "scoring": "most"}, "scoring"),
     ],
 )
 def test_validate_item_rejects_bad_items(data, message):
@@ -213,9 +214,81 @@ def test_quick_and_full_tiers_include_code():
     quick = [(i, n) for i, n in DEFAULT.select("quick") if i.category == "code"]
     full = [(i, n) for i, n in DEFAULT.select("full") if i.category == "code"]
     assert len(quick) == 5 and all(n == 2 for _, n in quick)
-    # 快速档按题型轮流抽，5 道题覆盖全部 5 种题型
-    assert {i.data["type"] for i, _ in quick} == set(TYPES)
+    # 快速档按题型轮流抽，5 道题是 5 种不同的题型
+    assert len({i.data["type"] for i, _ in quick}) == 5
     assert len(full) == len(CODE_ITEMS) and all(n == 4 for _, n in full)
+
+
+# ---------------- 按比例给分、按标签选题 ----------------
+
+PARTIAL = ProbeItem(
+    "code/add-partial",
+    "code",
+    {
+        **ITEM.data,
+        "id": "add-partial",
+        "scoring": "partial",
+        "tests": [
+            "assert add(1, 2) == 3",
+            "assert add(-1, 1) == 0",
+            "assert add(-2, -2) == -4",
+            "assert add(0, 0) == 0",
+        ],
+    },
+)
+
+
+def test_partial_scoring_uses_pass_ratio():
+    score, grade = probe.grade(PARTIAL, answer("```python\n" + BAD + "```"))
+    assert score == 0.5 and grade["scoring"] == "partial"
+    assert grade["passed"] == 2 and grade["total"] == 4
+    score, _ = probe.grade(ITEM, answer("```python\n" + BAD + "```"))
+    assert score == 0.0
+
+
+def test_partial_scoring_reruns_tests_one_by_one_after_timeout(monkeypatch):
+    from app.textbench.executor.subprocess import SubprocessExecutor
+    from app.textbench.probes import code as code_module
+
+    monkeypatch.setattr(code_module, "get_executor", lambda: SubprocessExecutor(timeout_s=2))
+    slow = "def add(a, b):\n    while a == 0 and b == 0:\n        pass\n    return a + b\n"
+    score, grade = probe.grade(PARTIAL, answer("```python\n" + slow + "```"))
+    assert score == 0.75 and grade["status"] == "ok"
+    assert "逐条重跑" in grade["error"] and grade["failures"][0]["index"] == 3
+    # 全对才得分的题不重跑，超时就是 0 分
+    plain = ProbeItem("code/x", "code", {**PARTIAL.data, "scoring": "all"})
+    score, grade = probe.grade(plain, answer("```python\n" + slow + "```"))
+    assert score == 0.0 and grade["status"] == "timeout"
+
+
+def test_tier_selects_code_items_by_tag(tmp_path):
+    (tmp_path / "suite.yaml").write_text(
+        "tiers:\n"
+        "  quick:\n    categories:\n      code: {tags: [quick], samples: 1}\n"
+        "  full:\n    categories:\n      code: {tags: [big, puzzle], count: 1, samples: 1}\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "code").mkdir()
+    body = "    prompt: p\n    tests: ['assert True']\n"
+    (tmp_path / "code" / "a.yaml").write_text(
+        "items:\n"
+        f"  - id: a\n    tags: [quick]\n{body}"
+        f"  - id: b\n    tags: [big]\n{body}"
+        f"  - id: c\n    tags: [puzzle, quick]\n{body}"
+        f"  - id: d\n{body}",
+        encoding="utf-8",
+    )
+    suite = load_suite(tmp_path)
+    assert [i.probe_id for i, _ in suite.select("quick")] == ["code/a", "code/c"]
+    assert [i.probe_id for i, _ in suite.select("full")] == ["code/b"]
+
+
+def test_tier_tags_must_be_strings(tmp_path):
+    (tmp_path / "suite.yaml").write_text(
+        "tiers:\n  quick:\n    categories:\n      code: {tags: [], samples: 1}\n", encoding="utf-8"
+    )
+    with pytest.raises(SuiteError, match="tags"):
+        load_suite(tmp_path)
 
 
 # ---------------- 报告汇总 ----------------

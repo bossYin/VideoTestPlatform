@@ -12,7 +12,7 @@ from ..adapters.registry import protocol_info
 from ..core.errors import AppError
 from ..core.security import new_id
 from ..models.orm import Batch, Provider, ProviderModel, TextJob, TextScore, User
-from . import calibrate, perf, reviews, scores
+from . import calibrate, perf, reviews, scores, stats
 from .probes import code as code_probe
 from .probes import fingerprint, get_probe
 from .probes import long_context as long_probe
@@ -452,6 +452,20 @@ async def batch_report(
             else None
         )
     comparison = scores.comparison(channels) if done else None
+    # 综合得分表：每个通道一行，权重和榜单一致（只在本批次实际出现的类别里归一）
+    channel_rates = {id(c): scores.channel_rates(c) for c in channels}
+    weights = stats.weights_for(
+        [cat for cat in scores.CATEGORIES if any(r.get(cat) for r in channel_rates.values())]
+    )
+    for channel in channels:
+        rates = channel_rates[id(channel)]
+        channel["composite"] = stats.composite_score(rates, weights) if weights else None
+        baseline = None if channel["is_reference"] else baselines.get(channel["canonical_model"])
+        channel["vs_reference_composite"] = (
+            stats.composite_paired(rates, baseline["rates"], weights)
+            if done and weights and baseline is not None
+            else None
+        )
     # 绘图档位只有 SVG，没有能力分，也不写榜单成绩
     if done and batch.tier != DRAW_TIER:
         if await scores.has_scores(session, batch.id):
@@ -484,6 +498,7 @@ async def batch_report(
         "channels": channels,
         "calibration": calibration,
         "comparison": comparison,
+        "weights": weights,
         "svg_gallery": svg_gallery,
     }
 

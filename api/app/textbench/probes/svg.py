@@ -25,8 +25,10 @@ from ..suite import ProbeItem
 from .base import ModelInfo, output_budget, simple_request
 
 CATEGORY = "svg"
-# 画图回答较长，思考模型还要先想一阵
+# 画图回答较长；不少接口的输出上限只有 8k，普通模型不再放宽
 DEFAULT_MAX_TOKENS = 8192
+# 思考模型画复杂动画时常先想两三万 token，32768 不够用（2026-12-18 章鱼弹钢琴有的通道全部用在思考上）
+REASONING_MAX_TOKENS = 65536
 SYSTEM = (
     "只输出一段完整的 SVG 代码，从 <svg 开始到 </svg> 结束，不要解释。"
     '画布固定为 viewBox="0 0 800 600"（4:3），画面铺满整个画布，不要留白边，不要写 width 和 height。'
@@ -124,7 +126,9 @@ class SvgProbe:
         req = simple_request(
             item,
             model,
-            max_tokens=output_budget(model, item.data.get("max_tokens") or DEFAULT_MAX_TOKENS),
+            max_tokens=output_budget(
+                model, item.data.get("max_tokens") or DEFAULT_MAX_TOKENS, REASONING_MAX_TOKENS
+            ),
         )
         if not req.system:
             req.system = SYSTEM

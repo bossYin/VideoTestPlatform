@@ -313,6 +313,10 @@ export type Channel = {
   long_context?: LongContextSummary;
   // 和同一标准模型的参照（原厂）逐类配对比较；批次结束后才有
   vs_reference?: Record<string, Paired> | null;
+  // 综合分（权重同榜单）；缺任何一类成绩时 score 为 null
+  composite?: { score: number | null; ci: [number, number] | null; items: number; missing: string[] } | null;
+  // 综合分和原厂的配对比较；批次结束后才有
+  vs_reference_composite?: Paired | null;
   // 真伪结论：批次结束后才有；参照自身、无从比较的为 null
   verdict?: Verdict | null;
   compared_with: {
@@ -341,6 +345,8 @@ export type TextReport = {
   calibration: Calibration | null;
   // 各类别的排名、梯队和两两比较；批次结束后才有
   comparison: Record<string, CategoryComparison> | null;
+  // 综合分权重（只在本批次出现的类别里归一）
+  weights?: Record<string, number>;
   // SVG 画廊（鹈鹕测试），按题分组，参照排在最前
   svg_gallery?: SvgGalleryItem[];
 };

@@ -168,3 +168,38 @@ async def test_delete_video_model_removes_files(admin_client, session):
     session.expire_all()
     assert await session.get(Asset, "as_purge") is None
     assert await session.get(Batch, batch_id) is None
+
+
+async def test_rename_canonical_moves_saved_scores(admin_client, session, tools_suite):  # noqa: F811
+    ids = await setup_channels(admin_client)
+    await run_tools(admin_client, session, ids)
+
+    # 清空标准模型名：回落到上游模型名，旧成绩跟着改，榜单和画廊按同一个名分组
+    resp = await admin_client.patch(f"/api/models/{ids['ref']}", json={"canonical_model": ""})
+    assert resp.status_code == 200, resp.text
+    model = await session.get(ProviderModel, ids["ref"])
+    await session.refresh(model)
+    rows = {r["provider_model_id"]: r for r in (await board(admin_client))["rows"]}
+    assert rows[ids["ref"]]["canonical_model"] == model.upstream_model
+    assert rows[ids["target"]]["canonical_model"] == "deepseek-v3"
+
+
+async def test_init_db_syncs_saved_canonical(admin_client, session, tools_suite):  # noqa: F811
+    from sqlalchemy import update
+
+    from app.core.db import init_db
+
+    ids = await setup_channels(admin_client)
+    await run_tools(admin_client, session, ids)
+    await session.execute(
+        update(TextScore)
+        .where(TextScore.provider_model_id == ids["ref"])
+        .values(canonical_model="old-name")
+    )
+    await session.commit()
+    await init_db()
+    session.expire_all()
+    rows = await session.scalars(
+        select(TextScore.canonical_model).where(TextScore.provider_model_id == ids["ref"])
+    )
+    assert set(rows) == {"deepseek-v3"}

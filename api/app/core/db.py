@@ -87,6 +87,15 @@ async def init_db() -> None:
                     )
                     if index_sql:
                         await conn.exec_driver_sql(index_sql)
+            # 榜单成绩里存的标准模型名和模型当前的保持一致（改名前存的旧成绩会按旧名分组）
+            await conn.exec_driver_sql(
+                "UPDATE text_scores SET canonical_model = ("
+                " SELECT TRIM(COALESCE(NULLIF(m.canonical_model, ''), m.upstream_model))"
+                " FROM provider_models m WHERE m.id = text_scores.provider_model_id)"
+                " WHERE canonical_model IS NOT ("
+                " SELECT TRIM(COALESCE(NULLIF(m.canonical_model, ''), m.upstream_model))"
+                " FROM provider_models m WHERE m.id = text_scores.provider_model_id)"
+            )
 
 
 async def get_session() -> AsyncIterator[AsyncSession]:

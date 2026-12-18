@@ -210,6 +210,35 @@ async def test_draw_tier_writes_no_scores(admin_client, session):
     assert empty == {"channels": [], "items": [], "by_rating": []}
 
 
+async def test_drawings_with_channel_missing_canonical(admin_client, session):
+    """没填标准模型的通道画过图，榜单画廊不能 500，按上游模型名归组。"""
+    from app.models.orm import ProviderModel
+
+    ids = await setup_channels(admin_client)
+    target = await session.get(ProviderModel, ids["target"])
+    target.canonical_model = None
+    target.upstream_model = "deepseek-pro"
+    await session.commit()
+
+    resp = await create(admin_client, [ids["target"], ids["ref"]], suite_id="default", tier="draw")
+    assert resp.status_code == 201, resp.text
+    router = RelayRouter(
+        {
+            REF_HOST: FakeTextRelay(responder=drawer(CIRCLE)),
+            TARGET_HOST: FakeTextRelay(responder=drawer(CIRCLE)),
+        }
+    )
+    await run_all(router, session)
+
+    resp = await admin_client.get("/api/text/leaderboard/drawings?suite_id=default")
+    assert resp.status_code == 200, resp.text
+    channels = {c["key"]: c for c in resp.json()["channels"]}
+    assert channels[str(ids["target"])]["canonical_model"] == "deepseek-pro"
+    assert channels[str(ids["target"])]["original"] is False
+    assert channels[str(ids["ref"])]["canonical_model"] == "deepseek-v3"
+    assert channels[str(ids["ref"])]["original"] is True
+
+
 def test_reasoning_budget_and_exhausted_error():
     from dataclasses import dataclass
 

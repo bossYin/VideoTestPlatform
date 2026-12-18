@@ -18,6 +18,7 @@
 - 接口变化：`DELETE /api/providers/{id}`、`DELETE /api/models/{id}` 由「停用」改为「彻底删除」，返回删除数量。
 - 榜单每行、SVG 画廊每个通道新增「删除」（只有管理员看得到）：`DELETE /api/text/leaderboard/scores` 删掉这个通道在这张榜的全部成绩（报告保留，旧报告不会再把成绩写回）；`DELETE /api/text/leaderboard/drawings` 删掉它在该题库画过的全部图和评分。
 - 新增 `services/purge.py` 和测试 `test_admin_delete.py`；文档 04、07 同步。
+- 修复：改了模型的标准模型名（或清空后回落到上游模型名）后，榜单按成绩里存的旧名分组、画廊按新名分组，顶部原厂基准区同一个模型拆成两张卡。现在改名时已存的成绩跟着改；启动时也会把旧数据同步一次。
 
 ---
 

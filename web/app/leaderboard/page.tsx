@@ -9,7 +9,6 @@ import {
   BoardRow,
   CATEGORY_LABELS,
   daysAgo,
-  describePaired,
   fmt,
   HistoryRow,
   Paired,
@@ -46,6 +45,21 @@ function sortValue(row: BoardRow, key: SortKey): number | null {
 
 // 首字延迟和成本越小越好，其余越大越好
 const ASCENDING: SortKey[] = ["ttft", "cost"];
+
+// 前三名的奖杯颜色：金、银、铜
+const TROPHY_COLORS = ["#d4a017", "#9ea3ab", "#c07a3a"];
+
+function Rank({ n }: { n: number | null }) {
+  if (n === null) return <span className="muted">—</span>;
+  if (n <= 3) {
+    return (
+      <span title={`第 ${n} 名`} aria-label={`第 ${n} 名`} style={{ display: "inline-flex" }}>
+        <IconTrophy size={20} style={{ color: TROPHY_COLORS[n - 1] }} />
+      </span>
+    );
+  }
+  return <span style={{ fontWeight: 600 }}>{n}</span>;
+}
 
 function Diff({ p }: { p: Paired | null | undefined }) {
   if (!p) return <span className="muted">-</span>;
@@ -103,8 +117,6 @@ export default function LeaderboardPage() {
   const drawings = rawDrawings ? { ...rawDrawings, items: ratedItems } : null;
   const [modelFilter, setModelFilter] = useState("");
   const [providerFilter, setProviderFilter] = useState("");
-  const [picked, setPicked] = useState<string[]>([]);
-  const [compare, setCompare] = useState<Record<string, Paired> | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [history, setHistory] = useState<Record<string, HistoryRow[]>>({});
 
@@ -144,8 +156,6 @@ export default function LeaderboardPage() {
       })
       .catch(handle)
       .finally(() => setLoading(false));
-    setPicked([]);
-    setCompare(null);
     setExpanded(null);
   }, [suiteId, version, tier, handle]);
 
@@ -156,17 +166,6 @@ export default function LeaderboardPage() {
       .then(setDrawings)
       .catch(handle);
   }, [suiteId, handle]);
-
-  // 勾选两条成绩时做配对比较
-  useEffect(() => {
-    setCompare(null);
-    if (picked.length !== 2) return;
-    api<{ categories: Record<string, Paired> }>(
-      `/api/text/leaderboard/compare?a=${encodeURIComponent(picked[0])}&b=${encodeURIComponent(picked[1])}`,
-    )
-      .then((r) => setCompare(r.categories))
-      .catch(handle);
-  }, [picked, handle]);
 
   const rows = useMemo(() => board?.rows || [], [board]);
   const models = useMemo(() => [...new Set(rows.map((r) => r.canonical_model))].sort(), [rows]);
@@ -196,7 +195,6 @@ export default function LeaderboardPage() {
       return ASCENDING.includes(sort) ? va - vb : vb - va;
     });
 
-  const byScoreId = new Map(rows.map((r) => [r.score_id, r]));
   const label = (r: BoardRow | undefined) => (r ? `${r.provider_name} / ${r.alias}` : "");
 
   async function toggleHistory(row: BoardRow) {
@@ -217,10 +215,6 @@ export default function LeaderboardPage() {
         .then((h) => setHistory((prev) => ({ ...prev, [row.score_id]: h })))
         .catch(handle);
     }
-  }
-
-  function togglePick(scoreId: string) {
-    setPicked((prev) => (prev.includes(scoreId) ? prev.filter((x) => x !== scoreId) : [...prev, scoreId].slice(-2)));
   }
 
   const COLS = 13;
@@ -303,24 +297,6 @@ export default function LeaderboardPage() {
 
       <OriginalsCard board={board} drawings={drawings} />
 
-      {picked.length === 2 ? (
-        <div className="card" style={{ marginBottom: 16 }}>
-          <h2 className="section-title">两两比较</h2>
-          {!compare ? (
-            <div className="muted">计算中…</div>
-          ) : Object.keys(compare).length === 0 ? (
-            <div className="muted">两条成绩没有共同的类别</div>
-          ) : (
-            Object.entries(compare).map(([cat, p]) => (
-              <div key={cat} style={{ marginBottom: 6 }}>
-                <span className="muted">{CATEGORY_LABELS[cat]}：</span>
-                {describePaired(p, label(byScoreId.get(picked[0])), label(byScoreId.get(picked[1])))}
-              </div>
-            ))
-          )}
-        </div>
-      ) : null}
-
       <div className="card flush">
         {board?.rows?.length ? (
           <div
@@ -399,7 +375,9 @@ export default function LeaderboardPage() {
             <table className="list-table" style={{ whiteSpace: "nowrap" }}>
               <thead>
                 <tr>
-                  <th style={{ width: 32 }} title="勾选两条成绩做比较" />
+                  <th className="num" style={{ width: 48 }}>
+                    排名
+                  </th>
                   <th>通道</th>
                   <th className="num" title={board?.weights ? weightsText(board.weights) : undefined}>
                     综合
@@ -417,7 +395,7 @@ export default function LeaderboardPage() {
                 </tr>
               </thead>
               <tbody>
-                {shown.map((row) => {
+                {shown.map((row, index) => {
                   const rowTier = scoreSort ? (tierOf.get(row.key) ?? null) : undefined;
                   const separator =
                     scoreSort && rowTier !== lastTier ? (
@@ -436,13 +414,8 @@ export default function LeaderboardPage() {
                     <Fragment key={row.score_id}>
                       {separator}
                       <tr style={row.stale ? { opacity: 0.55 } : undefined}>
-                        <td>
-                          <input
-                            type="checkbox"
-                            aria-label={`选择 ${label(row)} 做比较`}
-                            checked={picked.includes(row.score_id)}
-                            onChange={() => togglePick(row.score_id)}
-                          />
+                        <td className="num">
+                          <Rank n={sortValue(row, sort) === null ? null : index + 1} />
                         </td>
                         <td>
                           <div style={{ fontWeight: 600, display: "flex", gap: 6, alignItems: "center" }}>
@@ -576,7 +549,7 @@ export default function LeaderboardPage() {
       {rows.length ? (
         <div className="hint" style={{ marginTop: 10 }}>
           分数是各题通过率的平均（0 到 100），下方小字是 95% 置信区间；综合分 ={" "}
-          {board?.weights ? weightsText(board.weights) : ""}；勾选任意两行看配对比较；成绩超过 30 天标灰。
+          {board?.weights ? weightsText(board.weights) : ""}；排名按当前排序方式，前三名用金、银、铜奖杯标出；成绩超过 30 天标灰。
         </div>
       ) : null}
 

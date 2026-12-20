@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { channelRating, DrawingChannel, Drawings } from "../../lib/text";
+import { channelRating, DrawingChannel, Drawings, referenceBadge } from "../../lib/text";
 import { RateFn, SvgRow, SvgZoom, SvgZoomTarget } from "../../components/svg-view";
 
 /** 榜单下方的画廊（T7b）：每个通道最近画的图一行，按人工评分从高到低，没评过的排在最后。 */
@@ -53,7 +53,9 @@ export function RatedGallery({
                 <span className="muted" style={{ fontSize: 13 }}>
                   {c.canonical_model}
                 </span>
-                {c.original ? <span className="badge badge-ok">原厂</span> : null}
+                {referenceBadge(c.is_reference, c.reference_tier) ? (
+                  <span className="badge badge-ok">{referenceBadge(c.is_reference, c.reference_tier)}</span>
+                ) : null}
                 <span style={{ fontWeight: 700, color: rating !== null ? "#b7791f" : undefined }}>
                   {rating !== null ? `★ ${rating.toFixed(1)}` : <span className="muted">还没评分</span>}
                 </span>

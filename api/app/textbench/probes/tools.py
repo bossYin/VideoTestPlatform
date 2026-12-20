@@ -12,6 +12,7 @@
                   results 每个调用回填的工具结果（和 calls 一一对应；最后一轮可以不写）
                 args 里只写要核对的参数，写法见 match_value
     answer      最终回答的要求（可选）：contains（都要出现）/ any（出现一个即可）/ not（不能出现）
+                写了 answer 的题，最后一轮之后只能回答，再调用任何工具都判错
 
 判分：每道题 0 或 1。所有检查都通过才算做对，grade_json 里记下每一项检查的结果。
 """
@@ -430,10 +431,13 @@ class ToolsProbe:
                     if final is None:
                         answer_errors = ["没有拿到最终回答"]
                     else:
+                        # 预期的调用都做完了，该回答时再调用工具（哪怕同时写了回答）也算错：
+                        # 比如「没过期就不用续费」却去续费了。
                         extra = [c.name for c in final.tool_calls]
+                        if extra:
+                            checks["tool"] = False
+                            errors.append(f"拿到结果后又调用了 {', '.join(extra)}")
                         answer_errors = check_answer(data["answer"], final.content)
-                        if extra and not (final.content or "").strip():
-                            answer_errors = [f"拿到结果后又调用了 {', '.join(extra)}，没有给出回答"]
                     checks["answer"] = not answer_errors
                     errors.extend(answer_errors)
 

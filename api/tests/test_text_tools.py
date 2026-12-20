@@ -246,6 +246,13 @@ def test_multi_turn_grading():
     assert score == 0.0 and grade["errors"][0].startswith("第 2 轮")
     score, grade = PROBE.grade_turns(MULTI, [first])
     assert score == 0.0
+    # 该回答时又调用工具：就算同时写了正确的回答也判错
+    extra = ChatResult(
+        content="现在 20 度", tool_calls=[call("search", {"q": "A1"})], finish_reason="tool_calls"
+    )
+    score, grade = PROBE.grade_turns(MULTI, [first, second, extra])
+    assert score == 0.0 and grade["checks"]["tool"] is False
+    assert grade["checks"]["answer"] is True and "又调用了 search" in grade["errors"][0]
 
 
 def test_validate_item_errors():

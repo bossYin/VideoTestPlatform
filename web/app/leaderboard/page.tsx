@@ -170,13 +170,17 @@ export default function LeaderboardPage() {
     setExpanded(null);
   }, [suiteId, version, tier, handle, refresh]);
 
+  // 画廊和成绩一样按题库版本分开：取当前选中的版本，没有成绩时后端用题库当前版本
+  const drawVersion = version || board?.version || "";
   useEffect(() => {
     if (!suiteId) return;
     setDrawings(null);
-    api<Drawings>(`/api/text/leaderboard/drawings?suite_id=${encodeURIComponent(suiteId)}`)
+    const params = new URLSearchParams({ suite_id: suiteId });
+    if (drawVersion) params.set("version", drawVersion);
+    api<Drawings>(`/api/text/leaderboard/drawings?${params}`)
       .then(setDrawings)
       .catch(handle);
-  }, [suiteId, handle, refresh]);
+  }, [suiteId, drawVersion, handle, refresh]);
 
   const rows = useMemo(() => board?.rows || [], [board]);
   const models = useMemo(() => [...new Set(rows.map((r) => r.canonical_model))].sort(), [rows]);
@@ -231,8 +235,9 @@ export default function LeaderboardPage() {
   }
 
   async function removeDrawings(c: DrawingChannel) {
-    if (!window.confirm(`从画廊删除「${c.provider_name} / ${c.alias}」画过的全部图和评分？不能恢复。`)) return;
+    if (!window.confirm(`从画廊删除「${c.provider_name} / ${c.alias}」在这个题库版本画过的全部图和评分？不能恢复。`)) return;
     const params = new URLSearchParams({ suite_id: suiteId, provider_model_id: String(c.provider_model_id) });
+    if (drawVersion) params.set("version", drawVersion);
     try {
       await api(`/api/text/leaderboard/drawings?${params}`, { method: "DELETE" });
       setRefresh((n) => n + 1);

@@ -254,19 +254,31 @@ async def history(
 
 
 async def drawings(
-    session: AsyncSession, *, suite_id: str, user_id: int | None = None
+    session: AsyncSession,
+    *,
+    suite_id: str,
+    version: str | None = None,
+    user_id: int | None = None,
 ) -> dict[str, Any]:
-    """榜单的画廊：每个通道最近一次画的 SVG（任何档位都算，包括只画图的「绘图」档）。
+    """榜单的画廊：每个通道在这个题库版本里最近一次画的 SVG（任何档位都算，包括「绘图」档）。
+
+    version 不传时用题库当前版本；换了题库版本，旧版本画的图不再出现（和成绩一样按版本分开）。
 
     返回 {"channels": [通道信息], "items": 画廊（按题分组，同报告里的 svg_gallery）, "by_rating": [通道]}。
     channels 里标出每个标准模型当前的原厂通道（参照，A 级优先），榜单顶部用它；
     每个通道带人工评分（T7b），by_rating 是按评分从高到低的通道顺序，没评过的排在最后。
     """
+    if not version:
+        try:
+            version = get_suite(suite_id).version
+        except SuiteError:
+            version = None
     finished = await session.execute(
         select(TextJob.provider_model_id, TextJob.batch_id, func.max(Batch.created_at))
         .join(Batch, TextJob.batch_id == Batch.id)
         .where(
             Batch.suite_id == suite_id,
+            Batch.suite_version == version,
             TextJob.category == "svg",
             TextJob.status.in_(("succeeded", "failed")),
         )
@@ -379,9 +391,14 @@ async def remove_scores(
     return len(rows)
 
 
-async def remove_drawings(session: AsyncSession, *, suite_id: str, provider_model_id: int) -> int:
-    """从画廊删掉一个通道：删它在这个题库画过的全部 SVG（含评分），旧图不会顶上来。调用方负责 commit。"""
+async def remove_drawings(
+    session: AsyncSession, *, suite_id: str, provider_model_id: int, version: str | None = None
+) -> int:
+    """从画廊删掉一个通道：删它在这个题库（给了 version 就只删这个版本）画过的全部 SVG（含评分），
+    旧图不会顶上来。调用方负责 commit。"""
     batch_ids = select(Batch.id).where(Batch.suite_id == suite_id)
+    if version:
+        batch_ids = batch_ids.where(Batch.suite_version == version)
     result = await session.execute(
         delete(TextJob).where(
             TextJob.category == "svg",

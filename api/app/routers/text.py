@@ -168,10 +168,13 @@ async def compare_scores(
 @router.get("/leaderboard/drawings")
 async def leaderboard_drawings(
     suite_id: str = Query(default="default", min_length=1, max_length=64),
+    version: str | None = Query(default=None, max_length=16),
     user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ) -> dict:
-    return await leaderboard.drawings(session, suite_id=suite_id, user_id=user.id)
+    return await leaderboard.drawings(
+        session, suite_id=suite_id, version=version or None, user_id=user.id
+    )
 
 
 @router.delete("/leaderboard/scores")
@@ -209,12 +212,13 @@ async def delete_board_scores(
 async def delete_board_drawings(
     suite_id: str = Query(min_length=1, max_length=64),
     provider_model_id: int = Query(),
+    version: str | None = Query(default=None, max_length=16),
     admin: User = Depends(require_admin),
     session: AsyncSession = Depends(get_session),
 ) -> dict:
-    """管理员从画廊删掉一个通道画过的全部图。"""
+    """管理员从画廊删掉一个通道画过的图（给了 version 就只删这个题库版本的）。"""
     removed = await leaderboard.remove_drawings(
-        session, suite_id=suite_id, provider_model_id=provider_model_id
+        session, suite_id=suite_id, provider_model_id=provider_model_id, version=version or None
     )
     if removed == 0:
         raise AppError("NOT_FOUND", "画廊里没有该通道的图", 404)
@@ -223,7 +227,7 @@ async def delete_board_drawings(
             user_id=admin.id,
             action="delete_board_drawings",
             target=str(provider_model_id),
-            detail_json={"suite_id": suite_id, "jobs": removed},
+            detail_json={"suite_id": suite_id, "version": version, "jobs": removed},
         )
     )
     await session.commit()

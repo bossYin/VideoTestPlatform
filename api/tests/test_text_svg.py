@@ -209,6 +209,26 @@ async def test_draw_tier_writes_no_scores(admin_client, session):
     empty = (await admin_client.get("/api/text/leaderboard/drawings?suite_id=nothing")).json()
     assert empty == {"channels": [], "items": [], "by_rating": []}
 
+    # 画廊按题库版本分开：明确传当前版本一样；换了题库版本，旧版本的图不再出现
+    from app.textbench.suite import get_suite
+
+    current = get_suite("default").version
+    same = await admin_client.get(
+        "/api/text/leaderboard/drawings", params={"suite_id": "default", "version": current}
+    )
+    assert [c["key"] for c in same.json()["channels"]] == keys
+    other = await admin_client.get(
+        "/api/text/leaderboard/drawings", params={"suite_id": "default", "version": "000000000000"}
+    )
+    assert other.json() == {"channels": [], "items": [], "by_rating": []}
+    from app.models.orm import Batch
+
+    batch = await session.get(Batch, batch_id)
+    batch.suite_version = "old"
+    await session.commit()
+    gone = (await admin_client.get("/api/text/leaderboard/drawings?suite_id=default")).json()
+    assert gone["channels"] == []
+
 
 async def test_drawings_with_channel_missing_canonical(admin_client, session):
     """没填标准模型的通道画过图，榜单画廊不能 500，按上游模型名归组。"""

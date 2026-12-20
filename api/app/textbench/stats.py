@@ -173,9 +173,10 @@ def all_pairs(channels: list[tuple[str, Rates]]) -> list[dict[str, Any]]:
 
 
 # ---------------- 综合分 ----------------
-# 代码最重要，占 60%；工具调用 30%，长上下文 10%（2026-12-18 调整，原为 50 / 25 / 25）。
+# 代码占 70%，工具调用占 30%（2026-12-20 调整；之前是 60 / 30 / 10，再之前 50 / 25 / 25）。
+# 长上下文不计入综合分：大多数模型都满分，区分不出来，只在榜单上单独列一栏。
 # 按类别加权而不是按题数平均：各类题数不同，按题数平均会让题多的类别说了算。
-WEIGHTS: dict[str, float] = {"code": 0.6, "tools": 0.3, "long_context": 0.1}
+WEIGHTS: dict[str, float] = {"code": 0.7, "tools": 0.3}
 
 ByCategory = dict[str, Rates]
 

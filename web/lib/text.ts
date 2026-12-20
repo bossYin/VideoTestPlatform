@@ -545,7 +545,7 @@ export type BoardRow = {
   is_reference: boolean;
   reference_tier: string | null;
   categories: Record<string, BoardCategory>;
-  // 综合分：代码 50%、工具调用 25%、长上下文 25%；缺任何一类时 score 为 null，missing 列出缺的类别
+  // 综合分：代码 70%、工具调用 30%（长上下文不计入）；缺任何一类时 score 为 null，missing 列出缺的类别
   composite: { score: number | null; ci: [number, number] | null; items: number; missing: string[] };
   perf: {
     ttft_p50_ms?: number | null;

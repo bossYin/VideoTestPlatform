@@ -30,8 +30,11 @@ CATEGORY = "code"
 TYPES = ("spec", "bugfix", "modify", "algo", "stdlib", "project", "reasoning")
 SCORINGS = ("all", "partial")
 DIFFICULTIES = ("easy", "medium", "hard")
-# 普通模型的上限；思考模型见 base.REASONING_MAX_TOKENS
+# 普通模型的上限
 CODE_MAX_TOKENS = 8192
+# 思考模型的上限：思考和正文算在一起。大任务常先想 2 到 3 万 token，32768 不够
+# （2026-12-20 原厂 pro 有 6 道题把 32768 全用在思考上，一行代码都没写）
+CODE_REASONING_MAX_TOKENS = 65536
 MAX_STORED_CODE = 20000
 INSTRUCTION = (
     "\n\n要求：只用 Python 3 标准库；只返回一个 ```python 代码块，"
@@ -171,7 +174,9 @@ class CodeProbe:
         return simple_request(
             prompted,
             model,
-            max_tokens=output_budget(model, item.data.get("max_tokens") or CODE_MAX_TOKENS),
+            max_tokens=output_budget(
+                model, item.data.get("max_tokens") or CODE_MAX_TOKENS, CODE_REASONING_MAX_TOKENS
+            ),
         )
 
     def _prepare(self, item: ProbeItem, result: ChatResult) -> tuple[str, str]:

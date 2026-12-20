@@ -246,6 +246,63 @@ def test_partial_scoring_uses_pass_ratio():
     assert score == 0.0
 
 
+GROUPED = ProbeItem(
+    "code/add-groups",
+    "code",
+    {
+        **PARTIAL.data,
+        "id": "add-groups",
+        "scoring": "groups",
+        "groups": ["基本", "负数", "负零", "基本"],
+    },
+)
+
+
+def test_group_scoring_needs_whole_group():
+    # BAD 错了第 2、3 条：「基本」组整组通过，「负数」「负零」组各错一条，得 1 / 3
+    score, grade = probe.grade(GROUPED, answer("```python\n" + BAD + "```"))
+    assert score == round(1 / 3, 4) and grade["scoring"] == "groups"
+    assert grade["passed"] == 2 and grade["total"] == 4
+    assert [(g["name"], g["passed"], g["total"], g["ok"]) for g in grade["groups"]] == [
+        ("基本", 2, 2, True),
+        ("负数", 0, 1, False),
+        ("负零", 0, 1, False),
+    ]
+    score, grade = probe.grade(GROUPED, answer("```python\n" + GOOD + "```"))
+    assert score == 1.0 and all(g["ok"] for g in grade["groups"])
+    # 代码跑不起来时每组都不通过
+    score, grade = probe.grade(GROUPED, answer("```python\ndef add(a, b):\n    return (\n```"))
+    assert score == 0.0 and not any(g["ok"] for g in grade["groups"])
+
+
+@pytest.mark.parametrize(
+    "groups, scoring",
+    [
+        (["a", "b"], "groups"),
+        (None, "groups"),
+        (["a", "a", "b", ""], "groups"),
+        (["a"] * 4, "partial"),
+    ],
+)
+def test_group_scoring_validates_groups(groups, scoring):
+    data = {**PARTIAL.data, "scoring": scoring}
+    if groups is not None:
+        data["groups"] = groups
+    with pytest.raises(ValueError, match="groups"):
+        validate_item(ProbeItem("code/x", "code", data))
+
+
+def test_group_scoring_reruns_after_timeout(monkeypatch):
+    from app.textbench.executor.subprocess import SubprocessExecutor
+    from app.textbench.probes import code as code_module
+
+    monkeypatch.setattr(code_module, "get_executor", lambda: SubprocessExecutor(timeout_s=2))
+    slow = "def add(a, b):\n    while a == 0 and b == 0:\n        pass\n    return a + b\n"
+    score, grade = probe.grade(GROUPED, answer("```python\n" + slow + "```"))
+    # 第 4 条（「基本」组）超时，其他组都过
+    assert score == round(2 / 3, 4) and grade["groups"][0]["ok"] is False
+
+
 def test_partial_scoring_reruns_tests_one_by_one_after_timeout(monkeypatch):
     from app.textbench.executor.subprocess import SubprocessExecutor
     from app.textbench.probes import code as code_module

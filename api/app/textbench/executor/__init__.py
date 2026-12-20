@@ -24,6 +24,8 @@ class ExecResult:
     passed: int = 0
     total: int = 0
     failures: list[dict[str, Any]] = field(default_factory=list)
+    # 全部失败测试的序号；failures 只带前 20 条的详情
+    failed: list[int] = field(default_factory=list)
     error: str | None = None
     output: str = ""
     duration_ms: int = 0

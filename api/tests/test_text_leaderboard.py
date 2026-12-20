@@ -44,8 +44,8 @@ async def test_new_channel_joins_leaderboard(admin_client, session, verdict_suit
     assert tiers[ids["degraded"]] == 2
     assert {tiers[ids[k]] for k in ("official", "normal", "normal2")} == {1}
 
-    # 综合分：这张榜没有代码题，工具调用和长上下文按 30 : 10 归一
-    assert board["weights"] == pytest.approx({"tools": 0.75, "long_context": 0.25})
+    # 综合分：这张榜没有代码题，长上下文不计入综合分，只剩工具调用
+    assert board["weights"] == pytest.approx({"tools": 1.0})
     assert official["composite"]["score"] == 100.0 and official["composite"]["missing"] == []
     assert degraded["composite"]["score"] < official["composite"]["score"]
     assert degraded["vs_reference"]["overall"]["direction"] == "lower"

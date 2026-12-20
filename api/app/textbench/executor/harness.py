@@ -171,6 +171,8 @@ def run(payload: dict, workdir: str) -> dict:
     finally:
         sys.stdout, sys.stderr = real_out, real_err
         result["failures"] = failures[:20]
+        # 全部失败测试的序号（failures 只留前 20 条详情），按组给分要用
+        result["failed"] = [f["index"] for f in failures]
         result["output"] = capture.text()[:MAX_CAPTURE]
 
 

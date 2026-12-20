@@ -106,6 +106,7 @@ class SubprocessExecutor:
             passed=int(data.get("passed") or 0),
             total=int(data.get("total") or len(tests)),
             failures=list(data.get("failures") or []),
+            failed=[int(i) for i in data.get("failed") or []],
             error=data.get("error"),
             output=str(data.get("output") or ""),
             duration_ms=duration,

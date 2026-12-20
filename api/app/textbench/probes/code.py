@@ -1,12 +1,15 @@
 """代码题探针（docs/11 · 11.5 第 2 类）：模型写代码，沙箱里跑隐藏测试。
 
-默认全部通过才算做对（1 分），否则 0 分；题目写了 `scoring: partial` 时按通过的测试比例给分（大任务、推理题用）。
+默认全部通过才算做对（1 分），否则 0 分；题目写了 `scoring: partial` 时按通过的测试比例给分；
+写了 `scoring: groups` 时按组给分：测试分成若干组，一组全部通过才得这组的分，得分 = 通过的组数 / 组数
+（大任务用：只按条数给分时，错一两条边界只扣几分，拉不开差距）。
 
 题目格式（suites/<题库>/code/*.yaml）：
     id          题目 ID
     type        spec / bugfix / modify / algo / stdlib / project（大任务）/ reasoning（推理题）
     difficulty  easy / medium / hard
-    scoring     all（默认，全对才得分）/ partial（按通过比例给分）
+    scoring     all（默认，全对才得分）/ partial（按通过比例给分）/ groups（按组给分）
+    groups      scoring: groups 时必填：和 tests 一样长的列表，每条测试属于哪一组（组名）
     tags        标签列表（可选），档位可以按标签选题，例如 [quick]
     max_tokens  这道题的输出上限（可选），大任务要调高
     entry       要实现的函数名（可选，填了会先检查函数是否存在）
@@ -28,7 +31,7 @@ from .base import ModelInfo, output_budget, simple_request
 
 CATEGORY = "code"
 TYPES = ("spec", "bugfix", "modify", "algo", "stdlib", "project", "reasoning")
-SCORINGS = ("all", "partial")
+SCORINGS = ("all", "partial", "groups")
 DIFFICULTIES = ("easy", "medium", "hard")
 # 普通模型的上限
 CODE_MAX_TOKENS = 8192
@@ -81,10 +84,37 @@ def validate_item(item: ProbeItem) -> None:
         raise ValueError(f"{item.probe_id} 的 difficulty 应为 {' / '.join(DIFFICULTIES)}")
     if data.get("scoring", "all") not in SCORINGS:
         raise ValueError(f"{item.probe_id} 的 scoring 应为 {' / '.join(SCORINGS)}")
+    groups = data.get("groups")
+    if data.get("scoring") == "groups":
+        if (
+            not isinstance(groups, list)
+            or len(groups) != len(data["tests"])
+            or not all(isinstance(g, str) and g for g in groups)
+        ):
+            raise ValueError(f"{item.probe_id} 的 groups 应为和 tests 一样长的组名列表")
+    elif groups is not None:
+        raise ValueError(f"{item.probe_id} 写了 groups，scoring 应为 groups")
 
 
 def is_partial(item: ProbeItem) -> bool:
-    return item.data.get("scoring") == "partial"
+    """按比例或按组给分（不是全对才得分）。"""
+    return item.data.get("scoring") in ("partial", "groups")
+
+
+def group_results(item: ProbeItem, run: ExecResult) -> list[dict[str, Any]] | None:
+    """按组给分的题：每组通过几条、共几条、是否整组通过；按组第一次出现的顺序。其他题返回 None。"""
+    if item.data.get("scoring") != "groups":
+        return None
+    failed = set(run.failed) if run.status == "ok" else set(range(len(item.data["tests"])))
+    order: dict[str, dict[str, Any]] = {}
+    for index, name in enumerate(item.data["groups"]):
+        group = order.setdefault(name, {"name": name, "passed": 0, "total": 0})
+        group["total"] += 1
+        if index not in failed:
+            group["passed"] += 1
+    for group in order.values():
+        group["ok"] = group["passed"] == group["total"]
+    return list(order.values())
 
 
 def run_tests(item: ProbeItem, code: str) -> ExecResult:
@@ -109,7 +139,8 @@ def run_tests(item: ProbeItem, code: str) -> ExecResult:
         status="ok",
         passed=passed,
         total=len(tests),
-        failures=failures,
+        failures=failures[:20],
+        failed=[f["index"] for f in failures],
         error=f"整体运行{'超时' if run.status == 'timeout' else '异常退出'}，已逐条重跑",
         duration_ms=duration,
     )
@@ -129,6 +160,11 @@ def self_check(item: ProbeItem) -> ExecResult | None:
 
 
 def score_of(item: ProbeItem, run: ExecResult) -> float:
+    groups = group_results(item, run)
+    if groups is not None:
+        if run.status != "ok" or not groups:
+            return 0.0
+        return round(sum(g["ok"] for g in groups) / len(groups), 4)
     if is_partial(item):
         if run.status != "ok" or not run.total:
             return 0.0
@@ -158,7 +194,10 @@ def _grade_json(
         error=run.error,
         duration_ms=run.duration_ms,
     )
-    grade["scoring"] = "partial" if is_partial(item) else "all"
+    grade["scoring"] = item.data.get("scoring") or "all"
+    groups = group_results(item, run)
+    if groups is not None:
+        grade["groups"] = groups
     return score_of(item, run), grade
 
 

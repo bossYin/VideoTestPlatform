@@ -119,8 +119,18 @@ def test_private_suites_are_discovered_and_errors_listed(tmp_path, monkeypatch):
     assert listed["company"]["items"] == {"fingerprint": 3}
     assert listed["company"]["tiers"][0]["calls_per_model"] == 2
     assert "error" in listed["broken"]
-    assert listed["default"]["builtin"] is True
+    # 有能用的私有题库时不列内置题库，但按 id 仍然可以用
+    assert "default" not in listed
+    assert get_suite("default").builtin is True
     assert get_suite("company").name == "测试题库"
     with pytest.raises(SuiteError, match="不存在"):
         get_suite("missing")
     assert suite_mod.private_dir() == tmp_path / "suites"
+
+
+def test_builtin_suite_listed_without_usable_private_suite(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "data_dir", str(tmp_path))
+    assert [s["id"] for s in list_suites()] == ["default"]
+    make_suite(tmp_path / "suites" / "broken", meta="name: 坏的\n")
+    listed = {s["id"]: s for s in list_suites()}
+    assert listed["default"]["builtin"] is True and "error" in listed["broken"]

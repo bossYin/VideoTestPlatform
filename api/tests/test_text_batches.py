@@ -118,7 +118,9 @@ async def test_targets_group_by_canonical_with_reference(admin_client):
     assert groups[0]["reference"]["tier"] == "A"
 
 
-async def test_suites_endpoint(admin_client):
+async def test_suites_endpoint(admin_client, tmp_path, monkeypatch):
+    # 没有私有题库时列出内置题库（本地 data/ 里有正式题库时内置题库会被隐藏）
+    monkeypatch.setattr(settings, "data_dir", str(tmp_path))
     suites = (await admin_client.get("/api/text/suites")).json()
     default = next(s for s in suites if s["id"] == "default")
     assert default["builtin"] is True

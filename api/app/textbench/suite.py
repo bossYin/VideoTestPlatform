@@ -294,7 +294,11 @@ def get_suite(suite_id: str) -> Suite:
 
 
 def list_suites() -> list[dict[str, Any]]:
-    """设置页与新建测评用的题库列表；格式错误的题库也列出来并给出原因。"""
+    """设置页、新建测评和榜单用的题库列表；格式错误的题库也列出来并给出原因。
+
+    有能用的私有题库时不列内置题库：内置题库是给没有私有题库的部署和自动测试用的示例，
+    和正式题库放在一起容易选错。按 id 直接用内置题库（接口、测试）不受影响。
+    """
     result: list[dict[str, Any]] = []
     for suite_id, (root, builtin) in discover().items():
         try:
@@ -320,4 +324,6 @@ def list_suites() -> list[dict[str, Any]]:
                 ],
             }
         )
+    if any(not s["builtin"] and "error" not in s for s in result):
+        result = [s for s in result if not s["builtin"]]
     return result

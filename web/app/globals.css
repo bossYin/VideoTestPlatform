@@ -852,7 +852,6 @@ a.ref-item:hover { box-shadow: var(--shadow); transform: translateY(-1px); }
 .manual-toc { position: sticky; top: 24px; display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
 .manual-toc a { color: var(--muted); padding: 6px 10px; border-radius: 8px; }
 .manual-toc a:hover { color: var(--text); background: var(--surface-3); }
-.manual-toc .manual-toc-group { font-size: 11px; font-weight: 600; letter-spacing: .08em; color: var(--muted); padding: 12px 10px 4px; }
 .manual-body { max-width: 860px; }
 .manual-body .card { scroll-margin-top: 24px; }
 .manual-body p, .manual-body li { font-size: 14px; line-height: 1.75; color: var(--text); }

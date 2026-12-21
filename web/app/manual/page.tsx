@@ -2,44 +2,13 @@ import Link from "next/link";
 
 // 使用手册：平台功能和操作步骤。界面文案改了要同步改这里。
 
-const TOC: Array<[string, Array<[string, string]>]> = [
-  [
-    "开始",
-    [
-      ["overview", "平台能做什么"],
-      ["login", "登录与账号"],
-    ],
-  ],
-  [
-    "管理员准备",
-    [
-      ["providers", "添加中转平台"],
-      ["models", "添加模型"],
-      ["users", "管理账号"],
-    ],
-  ],
-  [
-    "代码生成测评",
-    [
-      ["text-new", "新建测评"],
-      ["text-report", "看测评报告"],
-      ["leaderboard", "看榜单"],
-    ],
-  ],
-  [
-    "视频生成测评",
-    [
-      ["video-new", "新建测试"],
-      ["video-wall", "任务墙与评分"],
-      ["video-compare", "并排对比"],
-    ],
-  ],
-  [
-    "其他",
-    [
-      ["faq", "常见问题"],
-    ],
-  ],
+// 目录只列五个部分，各指向该部分的第一节
+const TOC: Array<[string, string]> = [
+  ["overview", "开始"],
+  ["providers", "管理员准备"],
+  ["text-new", "代码生成测评"],
+  ["video-new", "视频生成测评"],
+  ["faq", "常见问题"],
 ];
 
 export default function ManualPage() {
@@ -55,15 +24,10 @@ export default function ManualPage() {
 
       <div className="manual">
         <nav className="manual-toc" aria-label="手册目录">
-          {TOC.map(([group, items]) => (
-            <div key={group} style={{ display: "contents" }}>
-              <div className="manual-toc-group">{group}</div>
-              {items.map(([id, label]) => (
-                <a key={id} href={"#" + id}>
-                  {label}
-                </a>
-              ))}
-            </div>
+          {TOC.map(([id, label]) => (
+            <a key={id} href={"#" + id}>
+              {label}
+            </a>
           ))}
         </nav>
 

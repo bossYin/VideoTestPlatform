@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { api, User } from "../lib/api";
-import { IconBook, IconFilm, IconHelp, IconLayers, IconLogout, IconPlus, IconSettings, IconSpark, IconTrophy } from "./icons";
+import { IconBook, IconFilm, IconLayers, IconLogout, IconManual, IconPlus, IconSettings, IconSpark, IconTrophy } from "./icons";
 
 export default function TopNav() {
   const pathname = usePathname();
@@ -87,7 +87,7 @@ export default function TopNav() {
           <span>设置</span>
         </Link>
         <Link href="/manual" className={"sb-link" + (pathname === "/manual" ? " active" : "")}>
-          <IconHelp size={17} />
+          <IconManual size={17} />
           <span>使用手册</span>
         </Link>
       </nav>

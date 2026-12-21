@@ -85,7 +85,7 @@ async def test_ranking_tiers_and_saved_scores(admin_client, session, tools_suite
     assert ref.is_reference and ref.canonical_model == "deepseek-v3"
     assert (ref.suite_id, ref.tier) == (SUITE, "full")
     assert ref.scores_json["tools"]["score"] == 100.0
-    assert len(ref.scores_json["tools"]["rates"]) == 10
+    assert len(ref.scores_json["tools"]["rates"]) == 11
     assert by_model[ids["target"]].scores_json["tools"]["score"] == 0.0
     assert by_model[ids["target"]].perf_json["cost_per_item"] > 0
 

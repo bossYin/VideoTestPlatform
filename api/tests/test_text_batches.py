@@ -377,7 +377,7 @@ async def test_tool_items_multi_turn(admin_client, session):
         ids = await setup_channels(admin_client)
         resp = await create(admin_client, [ids["target"], ids["ref"]], suite_id="tools-only")
         assert resp.status_code == 201, resp.text
-        assert resp.json()["job_count"] == 2 * 10
+        assert resp.json()["job_count"] == 2 * 11
         batch_id = resp.json()["batch_id"]
         ref = FakeTextRelay(responder=tools_responder(correct=True))
         router = RelayRouter(
@@ -397,6 +397,10 @@ async def test_tool_items_multi_turn(admin_client, session):
     assert track.grade_json["turns"] == 3
     assert track.usage_json["turns"] == 3
     assert [c["name"] for c in track.tool_calls_json] == ["lookup_order", "track_package"]
+    # 场景题：工具结果按参数查表回填，模型回答后结束
+    restock = ref_jobs["tools/restock-scenario"]
+    assert restock.grade_json["turns"] == 3 and len(restock.tool_calls_json) == 5
+    assert all(restock.grade_json["checks"].values())
     # 第三次请求里回填了两轮工具结果
     last = [b for b in ref.bodies() if "A1029" in b["messages"][0]["content"]][-1]
     assert [m["role"] for m in last["messages"]] == [

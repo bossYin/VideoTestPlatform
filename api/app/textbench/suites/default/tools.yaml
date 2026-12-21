@@ -262,3 +262,65 @@ items:
           required: [code]
     answer:
       contains: [reverse]
+
+  # 场景题示例：工具结果按参数查表返回，模型自己决定调用顺序，按检查点给分
+  - id: restock-scenario
+    type: scenario
+    system: >-
+      你是仓库助手。补货规则：库存低于安全库存时才补货，补到安全库存的 2 倍；
+      停产（discontinued）的商品不补货，改为给采购组发通知（notify）。
+    prompt: 看一下 SKU-1、SKU-2、SKU-3，该补的补，处理完告诉我一共下了几张补货单。
+    max_steps: 6
+    tools:
+      - name: get_stock
+        description: 查询商品库存、安全库存和是否停产
+        parameters:
+          type: object
+          properties:
+            sku: {type: string}
+          required: [sku]
+          additionalProperties: false
+      - name: create_restock
+        description: 创建补货单
+        parameters:
+          type: object
+          properties:
+            sku: {type: string}
+            quantity: {type: integer, minimum: 1}
+          required: [sku, quantity]
+          additionalProperties: false
+      - name: notify
+        description: 给采购组发通知
+        parameters:
+          type: object
+          properties:
+            message: {type: string}
+          required: [message]
+    responses:
+      get_stock:
+        - when: {sku: SKU-1}
+          result: {sku: SKU-1, stock: 3, safety_stock: 10, discontinued: false}
+        - when: {sku: SKU-2}
+          result: {sku: SKU-2, stock: 25, safety_stock: 10, discontinued: false}
+        - when: {sku: SKU-3}
+          result: {sku: SKU-3, stock: 0, safety_stock: 5, discontinued: true}
+      create_restock:
+        - result: {ok: true}
+      notify:
+        - result: {ok: true}
+    checks:
+      - name: SKU-1 补到 20
+        called: {tool: create_restock, args: {sku: SKU-1, quantity: 17}, after: {tool: get_stock, args: {sku: SKU-1}}}
+      - name: SKU-2 库存够不补
+        not_called: {tool: create_restock, args: {sku: SKU-2}}
+      - name: SKU-3 停产不补
+        not_called: {tool: create_restock, args: {sku: SKU-3}}
+      - name: SKU-3 通知采购
+        called: {tool: notify, args: {message: {contains: SKU-3}}}
+      - name: 回复补货单数
+        answer: {any: [1 张, 一张]}
+    solution:
+      steps:
+        - [{tool: get_stock, args: {sku: SKU-1}}, {tool: get_stock, args: {sku: SKU-2}}, {tool: get_stock, args: {sku: SKU-3}}]
+        - [{tool: create_restock, args: {sku: SKU-1, quantity: 17}}, {tool: notify, args: {message: SKU-3 已停产，没有补货}}]
+      answer: 一共下了 1 张补货单（SKU-1 补 17 件）。

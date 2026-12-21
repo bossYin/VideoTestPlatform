@@ -15,12 +15,26 @@
                 写了 answer 的题，最后一轮之后只能回答，再调用任何工具都判错
 
 判分：每道题 0 或 1。所有检查都通过才算做对，grade_json 里记下每一项检查的结果。
+
+场景题（type: scenario）不按剧本逐轮比对，而是模拟一个环境，让模型自己决定调什么、按什么顺序调：
+    responses   每个工具的返回：{工具名: [{when: 参数核对写法, result: 返回值}, ...]}
+                按顺序找第一条 when 符合的（不写 when 表示兜底）；都不符合时返回「没有找到」。
+                调了不存在的工具、参数不是合法 JSON 或不符合定义时，返回对应的错误，模型可以改了再调。
+    max_steps   最多请求模型几次（默认 10，上限 16）；模型不再调用工具、直接回答时结束
+    checks      检查点列表，每项有 name，再写下面一种：
+                  called      {tool, args, after}：调用过符合的（after 也是 {tool, args}：要在它之后的轮次）
+                  not_called  {tool, args}：没有调用过符合的（不写 args 表示这个工具一次都不能调）
+                  answer      最终回答的要求，写法同上
+    solution    参考做法（可选，只用来自检）：{steps: [[{tool, args}, ...], ...], answer: "最终回答"}
+场景题自动多一个检查点「调用都符合工具定义」。得分 = 通过的检查点 / 检查点总数；
+一个 called 检查点都没通过时，not_called 和「调用都符合工具定义」也不给分（什么都不做不能白拿分）。
 """
 
 from __future__ import annotations
 
 import json
 import math
+from dataclasses import replace
 from typing import Any
 
 from ..adapters.base import ChatRequest, ChatResult, Message, Tool, ToolCall
@@ -28,11 +42,17 @@ from ..suite import ProbeItem
 from .base import ModelInfo, output_budget
 
 CATEGORY = "tools"
-TYPES = ("single", "choose", "args", "parallel", "multi_turn", "no_tool")
+TYPES = ("single", "choose", "args", "parallel", "multi_turn", "no_tool", "scenario")
 TOOLS_MAX_TOKENS = 4096
 # 多轮题最多来回几次，防止模型一直调用工具
 MAX_TURNS = 4
 CHECKS = ("format", "tool", "schema", "args", "no_call", "answer")
+# 场景题：默认和最多请求模型几次
+SCENARIO_STEPS = 10
+SCENARIO_MAX_STEPS = 16
+SCENARIO_KINDS = ("called", "not_called", "answer")
+VALID_CALLS = "调用都符合工具定义"
+NOT_FOUND = {"error": "没有找到符合条件的数据"}
 
 
 # ---------------- 参数核对 ----------------
@@ -189,6 +209,9 @@ def validate_item(item: ProbeItem) -> None:
         if not isinstance(tool.get("parameters", {}), dict):
             raise ValueError(f"{pid} 的工具 {tool['name']} 的 parameters 应为 JSON Schema")
         names.add(tool["name"])
+    if data["type"] == "scenario":
+        _validate_scenario(pid, data, names)
+        return
     turns = data.get("turns") or []
     if data["type"] == "no_tool":
         if turns:
@@ -211,6 +234,43 @@ def validate_item(item: ProbeItem) -> None:
             raise ValueError(f"{pid} 第 {index + 1} 轮的 results 要和 calls 一一对应")
     if data.get("answer") is not None and not isinstance(data.get("answer"), dict):
         raise ValueError(f"{pid} 的 answer 格式错误")
+
+
+def _validate_scenario(pid: str, data: dict[str, Any], names: set[str]) -> None:
+    if data.get("turns"):
+        raise ValueError(f"{pid} 是场景题，不写 turns，用 responses 和 checks")
+    steps = data.get("max_steps", SCENARIO_STEPS)
+    if not isinstance(steps, int) or not 1 <= steps <= SCENARIO_MAX_STEPS:
+        raise ValueError(f"{pid} 的 max_steps 应为 1 到 {SCENARIO_MAX_STEPS}")
+    responses = data.get("responses") or {}
+    if not isinstance(responses, dict):
+        raise ValueError(f"{pid} 的 responses 应为 {{工具名: [...]}}")
+    for tool, entries in responses.items():
+        if tool not in names:
+            raise ValueError(f"{pid} 的 responses 里有未定义的工具 {tool}")
+        if not isinstance(entries, list) or not all(
+            isinstance(e, dict) and "result" in e for e in entries
+        ):
+            raise ValueError(f"{pid} 的 responses.{tool} 应为 [{{when, result}}, ...]")
+    checks = data.get("checks")
+    if not isinstance(checks, list) or not checks:
+        raise ValueError(f"{pid} 缺少 checks")
+    seen: set[str] = set()
+    for check in checks:
+        name = check.get("name") if isinstance(check, dict) else None
+        if not name or name in seen or name == VALID_CALLS:
+            raise ValueError(f"{pid} 的检查点缺少 name 或重名：{name}")
+        seen.add(name)
+        kinds = [k for k in SCENARIO_KINDS if k in check]
+        if len(kinds) != 1:
+            raise ValueError(f"{pid} 的检查点「{name}」要写 called / not_called / answer 中的一种")
+        spec = check[kinds[0]]
+        if not isinstance(spec, dict):
+            raise ValueError(f"{pid} 的检查点「{name}」格式错误")
+        if kinds[0] != "answer":
+            for part in (spec, spec.get("after")):
+                if part is not None and part.get("tool") not in names:
+                    raise ValueError(f"{pid} 的检查点「{name}」用了未定义的工具 {part.get('tool')}")
 
 
 def _tools(item: ProbeItem) -> list[Tool]:
@@ -325,6 +385,100 @@ def _call_json(call: ToolCall) -> dict[str, Any]:
     }
 
 
+# ---------------- 场景题 ----------------
+
+
+def _lookup(item: ProbeItem, call: ToolCall) -> tuple[Any, bool]:
+    """返回（结果, 是否来自题目写好的 responses）。"""
+    schemas = _schemas(item)
+    if call.name not in schemas:
+        return {"error": f"没有名为 {call.name} 的工具"}, False
+    if call.arguments is None:
+        return {"error": "参数不是合法的 JSON"}, False
+    problems = schema_errors(call.arguments, schemas[call.name])
+    if problems:
+        return {"error": f"参数不符合定义：{'；'.join(problems[:3])}"}, False
+    for entry in (item.data.get("responses") or {}).get(call.name) or []:
+        when = entry.get("when")
+        if when is None or not match_args(call.arguments, when):
+            return entry["result"], True
+    return NOT_FOUND, False
+
+
+def respond(item: ProbeItem, call: ToolCall) -> Any:
+    """场景题：按 responses 给一个调用返回结果。"""
+    return _lookup(item, call)[0]
+
+
+def _matches(call: ToolCall, spec: dict[str, Any]) -> bool:
+    return (
+        call.name == spec.get("tool")
+        and call.arguments is not None
+        and not match_args(call.arguments, spec.get("args") or {})
+    )
+
+
+def _steps_of(results: list[ChatResult], spec: dict[str, Any]) -> list[int]:
+    return [i for i, r in enumerate(results) for c in r.tool_calls if _matches(c, spec)]
+
+
+def _scenario_check(check: dict[str, Any], results: list[ChatResult]) -> str | None:
+    """返回错误说明，通过时返回 None。"""
+    if "answer" in check:
+        final = results[-1] if results and not results[-1].tool_calls else None
+        if final is None:
+            return "没有最终回答"
+        problems = check_answer(check["answer"], final.content)
+        return "；".join(problems) or None
+    if "not_called" in check:
+        spec = check["not_called"]
+        return f"不应调用 {spec['tool']}" if _steps_of(results, spec) else None
+    spec = check["called"]
+    steps = _steps_of(results, spec)
+    if not steps:
+        return f"没有按要求调用 {spec['tool']}"
+    after = spec.get("after")
+    if after:
+        before = _steps_of(results, after)
+        if not before or max(steps) <= min(before):
+            return f"{spec['tool']} 要在 {after['tool']} 之后调用"
+    return None
+
+
+def grade_scenario(item: ProbeItem, results: list[ChatResult]) -> tuple[float, dict[str, Any]]:
+    schemas = _schemas(item)
+    calls = [c for r in results for c in r.tool_calls]
+    invalid = [
+        c.name
+        for c in calls
+        if c.name not in schemas
+        or c.arguments is None
+        or schema_errors(c.arguments, schemas[c.name])
+    ]
+    checks: dict[str, bool] = {}
+    errors: list[str] = []
+    for check in item.data["checks"]:
+        problem = _scenario_check(check, results)
+        checks[check["name"]] = problem is None
+        if problem:
+            errors.append(f"{check['name']}：{problem}")
+    checks[VALID_CALLS] = not invalid
+    if invalid:
+        errors.append(f"{VALID_CALLS}：{', '.join(dict.fromkeys(invalid))} 的调用不合法")
+    # 该做的一件都没做（比如什么工具都不调），「没做不该做的事」和「调用都合法」不给分
+    required = [c["name"] for c in item.data["checks"] if "called" in c]
+    if required and not any(checks[name] for name in required):
+        for check in item.data["checks"]:
+            if "not_called" in check:
+                checks[check["name"]] = False
+        checks[VALID_CALLS] = False
+        errors.append("该做的调用一个都没有做，其余检查点不计分")
+    if results and results[-1].tool_calls:
+        errors.append(f"请求了 {len(results)} 次还在调用工具，没有结束")
+    score = sum(checks.values()) / len(checks)
+    return round(score, 4), {"checks": checks, "errors": errors}
+
+
 class ToolsProbe:
     category = CATEGORY
 
@@ -346,6 +500,8 @@ class ToolsProbe:
         self, item: ProbeItem, request: ChatRequest, results: list[ChatResult]
     ) -> ChatRequest | None:
         """上一轮调用正确、而且题目还有下一轮时，把工具结果回填给模型，继续对话。"""
+        if item.data.get("type") == "scenario":
+            return self._scenario_follow_up(item, request, results)
         turns = item.data.get("turns") or []
         index = len(results) - 1
         if index >= len(turns) or index >= MAX_TURNS - 1:
@@ -385,6 +541,29 @@ class ToolsProbe:
             extra=request.extra,
         )
 
+    def _scenario_follow_up(
+        self, item: ProbeItem, request: ChatRequest, results: list[ChatResult]
+    ) -> ChatRequest | None:
+        last = results[-1]
+        steps = item.data.get("max_steps", SCENARIO_STEPS)
+        if not last.tool_calls or len(results) >= steps:
+            return None
+        index = len(results) - 1
+        calls = [
+            ToolCall(
+                name=c.name,
+                arguments=c.arguments,
+                raw_arguments=c.raw_arguments,
+                id=c.id or f"call_{index}_{i}",
+            )
+            for i, c in enumerate(last.tool_calls)
+        ]
+        messages = [*request.messages, Message("assistant", last.content, tool_calls=calls)]
+        messages += [
+            Message("tool", _result_text(respond(item, c)), tool_call_id=c.id) for c in calls
+        ]
+        return replace(request, messages=messages)
+
     def grade(self, item: ProbeItem, result: ChatResult) -> tuple[float | None, dict[str, Any]]:
         return self.grade_turns(item, [result])
 
@@ -400,6 +579,9 @@ class ToolsProbe:
             "answer": (results[-1].content or "")[:2000],
             "truncated": any(r.finish_reason == "length" for r in results),
         }
+        if kind == "scenario":
+            score, extra = grade_scenario(item, results)
+            return score, {**grade, **extra}
         checks: dict[str, bool] = {}
         errors: list[str] = []
 
@@ -482,6 +664,8 @@ def ideal_args(expected: dict[str, Any]) -> dict[str, Any]:
 def ideal_results(item: ProbeItem) -> list[ChatResult]:
     """模拟一个完全按预期行事的模型，每一轮的回答。"""
     data = item.data
+    if data.get("type") == "scenario":
+        return _solution_results(data.get("solution") or {})
     results = []
     for index, turn in enumerate(data.get("turns") or []):
         calls = []
@@ -504,8 +688,42 @@ def ideal_results(item: ProbeItem) -> list[ChatResult]:
     return results
 
 
+def _solution_results(solution: dict[str, Any]) -> list[ChatResult]:
+    results = []
+    for index, step in enumerate(solution.get("steps") or []):
+        calls = [
+            ToolCall(
+                name=c["tool"],
+                arguments=c.get("args") or {},
+                raw_arguments=json.dumps(c.get("args") or {}, ensure_ascii=False),
+                id=f"call_{index}_{i}",
+            )
+            for i, c in enumerate(step)
+        ]
+        results.append(ChatResult(tool_calls=calls, finish_reason="tool_calls"))
+    results.append(ChatResult(content=str(solution.get("answer") or ""), finish_reason="stop"))
+    return results
+
+
 def self_check(item: ProbeItem) -> list[str]:
-    """用「标准答案」走一遍判分，返回发现的问题（空列表表示题目没问题）。"""
+    """用「标准答案」走一遍判分，返回发现的问题（空列表表示题目没问题）。
+
+    场景题用 solution 走一遍；没写 solution 的只检查格式。参考做法里有调用没对上 responses
+    （拿到「没有找到」或参数错误），多半是题目漏写了，也报出来。
+    """
+    if item.data.get("type") == "scenario":
+        solution = item.data.get("solution")
+        if not solution:
+            return []
+        results = ideal_results(item)
+        problems = [
+            f"参考做法第 {i + 1} 步调用 {c.name} 得到 {_result_text(_lookup(item, c)[0])}"
+            for i, r in enumerate(results)
+            for c in r.tool_calls
+            if not _lookup(item, c)[1]
+        ]
+        score, grade = grade_scenario(item, results)
+        return problems + ([] if score == 1.0 else list(grade["errors"]))
     score, grade = ToolsProbe().grade_turns(item, ideal_results(item))
     return [] if score == 1.0 else list(grade["errors"]) or ["标准答案没有通过判分"]
 

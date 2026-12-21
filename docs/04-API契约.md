@@ -321,7 +321,7 @@ data: {}
   "score": 80.0, "items_graded": 5, "items_total": 5, "samples": 10,
   "by_type": {"bugfix": 75.0, "algo": 75.0, "modify": 100.0},
   "by_difficulty": {"medium": 100.0, "hard": 50.0},
-  "statuses": {"ok": 10, "error": 0, "timeout": 0, "crash": 0, "no_code": 0}, "truncated": 0,
+  "statuses": {"ok": 10, "error": 0, "timeout": 0, "crash": 0, "no_code": 0, "reasoning_exhausted": 0}, "truncated": 0,
   "items": [{"probe_id": "code/lru-cache", "type": "bugfix", "difficulty": "hard", "samples": 2, "rate": 0.5}]
 }
 ```

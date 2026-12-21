@@ -128,6 +128,15 @@ def test_grade_no_code():
     assert grade["status"] == "no_code"
 
 
+def test_grade_marks_reasoning_exhausted():
+    # 输出上限全用在思考上、正文为空：照算 0 分，单独记一类，不算普通截断
+    score, grade = probe.grade(ITEM, answer("", "length"))
+    assert score == 0.0
+    assert grade["status"] == "reasoning_exhausted" and grade["truncated"] is False
+    summary = summarize([("code/a", score, grade)])
+    assert summary["statuses"]["reasoning_exhausted"] == 1 and summary["truncated"] == 0
+
+
 def test_grade_marks_truncated_answers():
     score, grade = probe.grade(ITEM, answer("```python\ndef add(a, b):\n    return (a +", "length"))
     assert score == 0.0

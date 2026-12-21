@@ -189,3 +189,11 @@ export const IconTrophy = (p: IconProps) => (
     <path d="M12 13v4M8.5 20h7M10 17h4" />
   </svg>
 );
+
+export const IconHelp = (p: IconProps) => (
+  <svg {...base(p)}>
+    <circle cx="12" cy="12" r="9" />
+    <path d="M9.6 9.3a2.5 2.5 0 0 1 4.8.9c0 1.7-2.4 2.2-2.4 3.6" />
+    <path d="M12 17h.01" />
+  </svg>
+);

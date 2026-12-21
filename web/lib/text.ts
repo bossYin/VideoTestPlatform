@@ -86,6 +86,9 @@ export type Perf = {
   tokens_per_char: number | null;
   prompt_tokens: number;
   completion_tokens: number;
+  // 会话缓存命中率（0 到 1）：多轮题第 2 轮起的输入命中缓存的比例；没有按轮数据时为 null
+  session_cache_rate?: number | null;
+  session_cache_jobs?: number;
   cost: number;
 };
 
@@ -552,6 +555,7 @@ export type BoardRow = {
     ttft_p50_ms?: number | null;
     speed_p50_tps?: number | null;
     error_rate?: number | null;
+    session_cache_rate?: number | null;
     cost?: number | null;
     cost_per_item?: number | null;
   };

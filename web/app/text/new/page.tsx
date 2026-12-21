@@ -20,7 +20,7 @@ export default function NewTextBatchPage() {
   const router = useRouter();
   const [suites, setSuites] = useState<Suite[]>([]);
   const [groups, setGroups] = useState<TargetGroup[]>([]);
-  const [suiteId, setSuiteId] = useState("default");
+  const [suiteId, setSuiteId] = useState("");
   const [tier, setTier] = useState("quick");
   const [selected, setSelected] = useState<number[]>([]);
   const [name, setName] = useState("");
@@ -35,6 +35,9 @@ export default function NewTextBatchPage() {
       .then(([s, g]) => {
         setSuites(s);
         setGroups(g);
+        // 默认选第一个能用的私有题库；内置题库只是示例，分数和正式题库不能比
+        const ok = s.filter((x) => !x.error);
+        setSuiteId((cur) => cur || (ok.find((x) => !x.builtin) ?? ok[0])?.id || "");
       })
       .catch((err) => {
         if (err instanceof ApiError && err.status === 401) {

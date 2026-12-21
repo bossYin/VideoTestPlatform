@@ -14,7 +14,6 @@ import {
   Paired,
   SCORE_CATEGORIES,
   Suite,
-  VERDICT_STYLE,
   DrawingChannel,
   referenceBadge,
   Drawings,
@@ -266,7 +265,7 @@ export default function LeaderboardPage() {
     }
   }
 
-  const COLS = 13;
+  const COLS = 12;
   let lastTier: number | null | undefined = undefined;
 
   return (
@@ -438,7 +437,6 @@ export default function LeaderboardPage() {
                   <th className="num">速度</th>
                   <th className="num">每题成本</th>
                   <th>与原厂（综合）</th>
-                  <th>真伪</th>
                   <th>测评时间</th>
                   <th />
                 </tr>
@@ -457,7 +455,6 @@ export default function LeaderboardPage() {
                       </tr>
                     ) : null;
                   lastTier = rowTier;
-                  const style = row.verdict ? VERDICT_STYLE[row.verdict] : null;
                   const long = row.categories.long_context;
                   return (
                     <Fragment key={row.score_id}>
@@ -512,22 +509,6 @@ export default function LeaderboardPage() {
                             <Diff p={row.vs_reference?.overall ?? row.vs_reference?.code} />
                           )}
                         </td>
-                        <td>
-                          {row.verdict && style ? (
-                            <button
-                              type="button"
-                              className={`badge ${style.badge} plain`}
-                              style={{ border: 0, cursor: "pointer" }}
-                              title="点击查看证据"
-                              onClick={() => setExpanded(expanded === row.score_id ? null : row.score_id)}
-                            >
-                              {row.verdict_label}
-                              {row.verdict_level === "D" ? "（交叉）" : ""}
-                            </button>
-                          ) : (
-                            <span className="muted">—</span>
-                          )}
-                        </td>
                         <td style={{ fontSize: 13, whiteSpace: "nowrap" }}>
                           <Link href={`/text/${row.batch_id}`}>{when(row.created_at)}</Link>
                           {row.stale ? (
@@ -551,16 +532,6 @@ export default function LeaderboardPage() {
                           </div>
                         </td>
                       </tr>
-                      {expanded === row.score_id ? (
-                        <tr>
-                          <td />
-                          <td colSpan={COLS - 1} style={{ fontSize: 13, whiteSpace: "normal" }}>
-                            {row.verdict_evidence.map((line) => (
-                              <div key={line}>· {line}</div>
-                            ))}
-                          </td>
-                        </tr>
-                      ) : null}
                       {expanded === row.score_id + ":h" ? (
                         <tr>
                           <td />
@@ -575,7 +546,6 @@ export default function LeaderboardPage() {
                                     <th className="num">代码</th>
                                     <th className="num">工具调用</th>
                                     <th className="num">长上下文</th>
-                                    <th>真伪</th>
                                   </tr>
                                 </thead>
                                 <tbody>
@@ -587,7 +557,6 @@ export default function LeaderboardPage() {
                                       <td className="num">{fmt(h.categories.code?.score, 1)}</td>
                                       <td className="num">{fmt(h.categories.tools?.score, 1)}</td>
                                       <td className="num">{fmt(h.categories.long_context?.score, 1)}</td>
-                                      <td>{h.verdict_label || "—"}</td>
                                     </tr>
                                   ))}
                                 </tbody>

@@ -1,4 +1,7 @@
+"use client";
+
 import Link from "next/link";
+import { useEffect, useState } from "react";
 
 // 使用手册：平台功能和操作步骤。界面文案改了要同步改这里。
 
@@ -11,10 +14,44 @@ const TOC: Array<[string, string]> = [
   ["faq", "常见问题"],
 ];
 
+function useActivePart(): [string, (id: string) => void] {
+  const [active, setActive] = useState(TOC[0][0]);
+
+  useEffect(() => {
+    function onScroll() {
+      const doc = document.documentElement;
+      // 滚到底时最后一部分可能到不了顶端，直接算最后一部分
+      if (window.innerHeight + window.scrollY >= doc.scrollHeight - 4) {
+        setActive(TOC[TOC.length - 1][0]);
+        return;
+      }
+      // 吸顶标题区的下沿；某部分的第一节滚到它附近就算进入这一部分
+      const headBottom = document.querySelector(".manual-head")?.getBoundingClientRect().bottom ?? 0;
+      let current = TOC[0][0];
+      for (const [id] of TOC) {
+        const el = document.getElementById(id);
+        if (el && el.getBoundingClientRect().top <= headBottom + 40) current = id;
+      }
+      setActive(current);
+    }
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("resize", onScroll);
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("resize", onScroll);
+    };
+  }, []);
+
+  return [active, setActive];
+}
+
 export default function ManualPage() {
+  const [active, setActive] = useActivePart();
+
   return (
     <div className="shell">
-      <div className="topbar">
+      <div className="topbar manual-head">
         <div>
           <div className="eyebrow">管理 / 使用手册</div>
           <h1 className="title">使用手册</h1>
@@ -25,7 +62,13 @@ export default function ManualPage() {
       <div className="manual">
         <nav className="manual-toc" aria-label="手册目录">
           {TOC.map(([id, label]) => (
-            <a key={id} href={"#" + id}>
+            <a
+              key={id}
+              href={"#" + id}
+              className={active === id ? "active" : undefined}
+              aria-current={active === id ? "true" : undefined}
+              onClick={() => setActive(id)}
+            >
               {label}
             </a>
           ))}

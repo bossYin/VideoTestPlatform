@@ -423,7 +423,7 @@ data: {}
     "categories": {"code": {"score": 70.0, "ci": [40.0, 100.0], "items": 10},
                    "tools": {...}, "long_context": {"score": 55.6, "ci": [...], "items": 9, "effective": {"length": "32k", "tokens": 32000}}},
     "composite": {"score": 66.4, "ci": [43.9, 86.9], "items": 35, "missing": []},
-    "perf": {"ttft_p50_ms": 207, "speed_p50_tps": 2000.0, "error_rate": 0.0, "cost": 0.5, "cost_per_item": 0.0162},
+    "perf": {"ttft_p50_ms": 207, "speed_p50_tps": 2000.0, "error_rate": 0.0, "session_cache_rate": 0.87, "cost": 0.5, "cost_per_item": 0.0162},
     "verdict": "truncated", "verdict_label": "上下文被截断", "verdict_level": "A", "verdict_evidence": ["..."],
     "vs_reference": {"overall": {"diff": -33.6, "ci": [...], "items": 35, "significant": true, "direction": "lower"},
                      "code": {"diff": -30.0, "ci": [-60.0, 0.0], "items": 10, "significant": false, "direction": "same"}},

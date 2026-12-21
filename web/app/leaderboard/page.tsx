@@ -24,7 +24,7 @@ import { RatedGallery } from "./rated-gallery";
 import { useSvgRatings } from "../../components/svg-view";
 import { IconPlus, IconTrophy } from "../../components/icons";
 
-type SortKey = "overall" | "code" | "tools" | "long_context" | "ttft" | "speed" | "cost";
+type SortKey = "overall" | "code" | "tools" | "long_context" | "ttft" | "speed" | "cache" | "cost";
 
 const SORTS: { key: SortKey; label: string }[] = [
   { key: "overall", label: "综合" },
@@ -33,15 +33,21 @@ const SORTS: { key: SortKey; label: string }[] = [
   { key: "long_context", label: "长上下文" },
   { key: "ttft", label: "首字延迟" },
   { key: "speed", label: "速度" },
+  { key: "cache", label: "缓存命中" },
   { key: "cost", label: "每题成本" },
 ];
 
 function sortValue(row: BoardRow, key: SortKey): number | null {
   if (key === "ttft") return row.perf.ttft_p50_ms ?? null;
   if (key === "speed") return row.perf.speed_p50_tps ?? null;
+  if (key === "cache") return row.perf.session_cache_rate ?? null;
   if (key === "cost") return row.perf.cost_per_item ?? null;
   if (key === "overall") return row.composite.score;
   return row.categories[key]?.score ?? null;
+}
+
+function pct(rate: number | null | undefined): number | null {
+  return rate == null ? null : rate * 100;
 }
 
 // 首字延迟和成本越小越好，其余越大越好
@@ -265,7 +271,7 @@ export default function LeaderboardPage() {
     }
   }
 
-  const COLS = 12;
+  const COLS = 13;
   let lastTier: number | null | undefined = undefined;
 
   return (
@@ -435,6 +441,9 @@ export default function LeaderboardPage() {
                   <th className="num">长上下文</th>
                   <th className="num">首字延迟</th>
                   <th className="num">速度</th>
+                  <th className="num" title="工具调用多轮对话里，第 2 轮起重发的输入有多少命中了缓存。只做参考，不计分">
+                    缓存命中
+                  </th>
                   <th className="num">每题成本</th>
                   <th>与原厂（综合）</th>
                   <th>测评时间</th>
@@ -501,6 +510,7 @@ export default function LeaderboardPage() {
                         </td>
                         <td className="num">{fmt(row.perf.ttft_p50_ms, 0, " ms")}</td>
                         <td className="num">{fmt(row.perf.speed_p50_tps, 1, " t/s")}</td>
+                        <td className="num">{fmt(pct(row.perf.session_cache_rate), 0, "%")}</td>
                         <td className="num">{fmt(row.perf.cost_per_item, 4)}</td>
                         <td style={{ fontSize: 13 }}>
                           {row.is_reference ? (

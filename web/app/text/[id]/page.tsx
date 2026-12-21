@@ -186,6 +186,7 @@ const ISSUE_LABELS: [string, string][] = [
   ["timeout", "超时"],
   ["crash", "崩溃"],
   ["no_code", "没有代码"],
+  ["reasoning_exhausted", "思考用完上限"],
 ];
 
 function ScoreWithCi({ score, ci }: { score: number | null; ci?: [number, number] | null }) {

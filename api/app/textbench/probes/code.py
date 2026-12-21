@@ -183,6 +183,12 @@ def _grade_json(
         "code": code[:MAX_STORED_CODE],
     }
     if run is None:
+        if result.finish_reason == "length" and not (result.content or "").strip():
+            # 输出上限全用在思考上，正文一个字没写：照算 0 分，但和「写了但没有代码」分开统计
+            grade.update(status="reasoning_exhausted", passed=0, total=len(item.data["tests"]))
+            grade["truncated"] = False
+            grade["error"] = "思考用完了输出上限，没写出代码"
+            return 0.0, grade
         grade.update(status="no_code", passed=0, total=len(item.data["tests"]))
         grade["error"] = "回答里没有代码"
         return 0.0, grade
@@ -240,7 +246,7 @@ class CodeProbe:
 
 # ---------------- 报告汇总 ----------------
 
-STATUS_KEYS = ("ok", "error", "timeout", "crash", "no_code")
+STATUS_KEYS = ("ok", "error", "timeout", "crash", "no_code", "reasoning_exhausted")
 
 
 def summarize(rows: list[tuple[str, float | None, dict[str, Any] | None]]) -> dict[str, Any]:

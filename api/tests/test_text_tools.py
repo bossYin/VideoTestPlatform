@@ -486,6 +486,23 @@ def test_scenario_grading():
     assert any("没有结束" in e for e in grade["errors"])
 
 
+def test_scenario_times():
+    s = scenario(checks=[{"name": "只发一次", "called": {"tool": "open_ticket", "times": 1}}])
+    one = [turn(call("open_ticket", {"order_id": "A-2"})), answer("好")]
+    two = [
+        turn(
+            call("open_ticket", {"order_id": "A-2"}),
+            call("open_ticket", {"order_id": "A-1"}, cid="c2"),
+        ),
+        answer("好"),
+    ]
+    assert PROBE.grade_turns(s, one)[1]["checks"]["只发一次"] is True
+    grade = PROBE.grade_turns(s, two)[1]
+    assert grade["checks"]["只发一次"] is False and any("实际 2 次" in e for e in grade["errors"])
+    with pytest.raises(ValueError):
+        validate_item(scenario(checks=[{"name": "x", "called": {"tool": "refund", "times": 0}}]))
+
+
 def test_scenario_self_check_finds_problems():
     s = scenario(
         solution={"steps": [[{"tool": "get_order", "args": {"order_id": "A-3"}}]], "answer": "T-9"}

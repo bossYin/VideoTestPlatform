@@ -22,7 +22,8 @@
                 调了不存在的工具、参数不是合法 JSON 或不符合定义时，返回对应的错误，模型可以改了再调。
     max_steps   最多请求模型几次（默认 10，上限 16）；模型不再调用工具、直接回答时结束
     checks      检查点列表，每项有 name，再写下面一种：
-                  called      {tool, args, after}：调用过符合的（after 也是 {tool, args}：要在它之后的轮次）
+                  called      {tool, args, after, times}：调用过符合的（after 也是 {tool, args}：要在它之后的轮次；
+                              times：符合的调用恰好这么多次）
                   not_called  {tool, args}：没有调用过符合的（不写 args 表示这个工具一次都不能调）
                   answer      最终回答的要求，写法同上
     solution    参考做法（可选，只用来自检）：{steps: [[{tool, args}, ...], ...], answer: "最终回答"}
@@ -267,6 +268,8 @@ def _validate_scenario(pid: str, data: dict[str, Any], names: set[str]) -> None:
         spec = check[kinds[0]]
         if not isinstance(spec, dict):
             raise ValueError(f"{pid} 的检查点「{name}」格式错误")
+        if "times" in spec and (not isinstance(spec["times"], int) or spec["times"] < 1):
+            raise ValueError(f"{pid} 的检查点「{name}」的 times 应为正整数")
         if kinds[0] != "answer":
             for part in (spec, spec.get("after")):
                 if part is not None and part.get("tool") not in names:
@@ -437,6 +440,9 @@ def _scenario_check(check: dict[str, Any], results: list[ChatResult]) -> str | N
     steps = _steps_of(results, spec)
     if not steps:
         return f"没有按要求调用 {spec['tool']}"
+    times = spec.get("times")
+    if times is not None and len(steps) != times:
+        return f"{spec['tool']} 应调用 {times} 次，实际 {len(steps)} 次"
     after = spec.get("after")
     if after:
         before = _steps_of(results, after)

@@ -222,3 +222,15 @@ async def test_probe_bad_key_raises_auth():
     with pytest.raises(ProviderError) as exc:
         await make(relay).probe()
     assert exc.value.code == "PROVIDER_AUTH"
+
+
+@pytest.mark.parametrize(("tokens", "expected"), [(64, "length"), (40, "other")])
+async def test_missing_finish_reason_at_cap_counts_as_length(tokens, expected):
+    # 有的中转输出到上限时不给结束原因：输出 token 到了上限才按截断算
+    relay = FakeTextRelay(
+        responses=[(200, openai_stream("半截", finish=None, usage={"completion_tokens": tokens}))]
+    )
+    result = await make(relay).chat(
+        ChatRequest(model="deepseek-chat", messages=[Message("user", "hi")], max_tokens=64)
+    )
+    assert result.finish_reason == expected

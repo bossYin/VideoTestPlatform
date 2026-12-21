@@ -259,7 +259,7 @@ data: {}
 接口路径沿用 `/api/text/*`（代码里统称 text），需登录。
 
 ### GET /api/text/suites
-可用题库列表。格式错误的私有题库也会列出，带 `error` 说明原因。
+可用题库列表。格式错误的私有题库也会列出，带 `error` 说明原因。有能用的私有题库时不列内置题库（`builtin: true`），新建测评和榜单里只看得到正式题库；按 ID 直接用内置题库不受影响。
 ```json
 [{
   "id": "default", "name": "默认题库", "version": "a002498e50b4", "builtin": true,

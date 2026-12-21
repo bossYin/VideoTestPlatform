@@ -128,20 +128,31 @@ def _rates(n: int, passed: int) -> dict[str, float]:
     return {f"q{i}": 1.0 if i < passed else 0.0 for i in range(n)}
 
 
-def test_composite_weights_code_seventy_percent():
-    w = stats.weights_for(["code", "tools", "long_context"])
+def test_composite_weights_code_sixty_tools_contest_twenty():
+    w = stats.weights_for(["code", "contest", "tools", "long_context"])
     # 长上下文不计入综合分
-    assert w == pytest.approx({"code": 0.7, "tools": 0.3})
+    assert w == pytest.approx({"code": 0.6, "tools": 0.2, "contest": 0.2})
+    # 题库没有竞赛题时在剩下的类别里归一
+    assert stats.weights_for(["code", "tools"]) == pytest.approx({"code": 0.75, "tools": 0.25})
     assert stats.weights_for(["tools", "long_context"]) == pytest.approx({"tools": 1.0})
     assert stats.weights_for(["long_context"]) == {}
-    data = {"code": _rates(10, 8), "tools": _rates(20, 20), "long_context": _rates(4, 0)}
+    data = {
+        "code": _rates(10, 8),
+        "contest": _rates(12, 6),
+        "tools": _rates(20, 20),
+        "long_context": _rates(4, 0),
+    }
     result = stats.composite_score(data, w)
-    # 0.7 × 80 + 0.3 × 100，按类别加权而不是按题数平均；长上下文 0 分不影响
-    assert result["score"] == 86.0 and result["items"] == 30
+    # 0.6 × 80 + 0.2 × 50 + 0.2 × 100，按类别加权而不是按题数平均；长上下文 0 分不影响
+    assert result["score"] == 78.0 and result["items"] == 42
     low, high = result["ci"]
-    assert low <= 86.0 <= high
+    assert low <= 78.0 <= high
     # 同样的数据区间不变
     assert stats.composite_score(data, w)["ci"] == result["ci"]
+    # 缺竞赛题成绩的通道不给综合分
+    assert stats.composite_score({"code": data["code"], "tools": data["tools"]}, w)["missing"] == [
+        "contest"
+    ]
 
 
 def test_composite_missing_category():
@@ -157,7 +168,7 @@ def test_composite_paired_and_rank():
     weak = {"code": _rates(10, 2), "tools": _rates(10, 10)}
     assert stats.composite_paired(strong, same, w)["direction"] == "same"
     result = stats.composite_paired(weak, strong, w)
-    assert result["direction"] == "lower" and result["diff"] == round(-80 * 0.7, 1)
+    assert result["direction"] == "lower" and result["diff"] == round(-80 * 0.75, 1)
     # 缺一类的通道排在最后，没有梯队
     rows = stats.rank_composite(
         [("weak", weak), ("strong", strong), ("same", same), ("half", {"code": _rates(10, 10)})], w

@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from . import code, long_context, svg, tools
+from . import code, contest, long_context, svg, tools
 from .base import Probe
 from .code import CodeProbe
+from .contest import ContestProbe
 from .fingerprint import FingerprintProbe
 from .long_context import LongContextProbe
 from .svg import SvgProbe
@@ -13,6 +14,7 @@ from .tools import ToolsProbe
 PROBES: dict[str, Probe] = {
     FingerprintProbe.category: FingerprintProbe(),
     CodeProbe.category: CodeProbe(),
+    ContestProbe.category: ContestProbe(),
     ToolsProbe.category: ToolsProbe(),
     LongContextProbe.category: LongContextProbe(),
     SvgProbe.category: SvgProbe(),
@@ -22,6 +24,7 @@ PROBES: dict[str, Probe] = {
 # 加载题库时的格式检查
 VALIDATORS = {
     "code": code.validate_item,
+    "contest": contest.validate_item,
     "tools": tools.validate_item,
     "long_context": long_context.validate_item,
     "svg": svg.validate_item,

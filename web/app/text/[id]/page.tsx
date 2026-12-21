@@ -397,17 +397,17 @@ function SvgGallery({ items: raw, channels }: { items: SvgGalleryItem[]; channel
   );
 }
 
-function CodeScoreTable({ channels }: { channels: Channel[] }) {
-  const withCode = channels.filter((c) => c.code);
+function CodeScoreTable({ channels, cat = "code" }: { channels: Channel[]; cat?: "code" | "contest" }) {
+  const withCode = channels.filter((c) => c[cat]);
   if (withCode.length === 0) return null;
-  const types = Object.keys(CODE_TYPE_LABELS).filter((t) => withCode.some((c) => c.code!.by_type[t] !== undefined));
+  const types = Object.keys(CODE_TYPE_LABELS).filter((t) => withCode.some((c) => c[cat]!.by_type[t] !== undefined));
   const levels = Object.keys(DIFFICULTY_LABELS).filter((d) =>
-    withCode.some((c) => c.code!.by_difficulty[d] !== undefined),
+    withCode.some((c) => c[cat]!.by_difficulty[d] !== undefined),
   );
   return (
     <div className="card flush" style={{ marginBottom: 16 }}>
       <div style={{ padding: "18px 20px 6px" }}>
-        <h2 className="section-title">代码题得分</h2>
+        <h2 className="section-title">{cat === "contest" ? "竞赛题得分" : "代码题得分"}</h2>
         <div className="card-desc" style={{ margin: 0 }}>
           得分 = 各题通过率的平均（0 到 100），下方小字是 95%
           置信区间；在沙箱里跑隐藏测试，全部通过才算这次做对。综合分见「综合得分」，多个通道的排名看「榜单」
@@ -435,7 +435,7 @@ function CodeScoreTable({ channels }: { channels: Channel[] }) {
           </thead>
           <tbody>
             {withCode.map((c) => {
-              const code = c.code!;
+              const code = c[cat]!;
               const issues = ISSUE_LABELS.filter(([k]) => code.statuses[k]).map(
                 ([k, label]) => `${label} ${code.statuses[k]}`,
               );
@@ -633,12 +633,12 @@ function LongContextTable({ channels }: { channels: Channel[] }) {
   );
 }
 
-function CodeItemTable({ channels }: { channels: Channel[] }) {
-  const withCode = channels.filter((c) => c.code);
+function CodeItemTable({ channels, cat = "code" }: { channels: Channel[]; cat?: "code" | "contest" }) {
+  const withCode = channels.filter((c) => c[cat]);
   if (withCode.length === 0) return null;
   const meta = new Map<string, { type: string | null; difficulty: string | null }>();
   for (const c of withCode) {
-    for (const item of c.code!.items) {
+    for (const item of c[cat]!.items) {
       if (!meta.has(item.probe_id) || !meta.get(item.probe_id)!.type) meta.set(item.probe_id, item);
     }
   }
@@ -646,7 +646,7 @@ function CodeItemTable({ channels }: { channels: Channel[] }) {
   return (
     <div className="card flush" style={{ marginBottom: 16 }}>
       <div style={{ padding: "18px 20px 6px" }}>
-        <h2 className="section-title">代码题逐题通过率</h2>
+        <h2 className="section-title">{cat === "contest" ? "竞赛题逐题通过率" : "代码题逐题通过率"}</h2>
         <div className="card-desc" style={{ margin: 0 }}>
           每格是该通道在这道题上多次采样的通过率
         </div>
@@ -676,7 +676,7 @@ function CodeItemTable({ channels }: { channels: Channel[] }) {
                     {info.difficulty ? DIFFICULTY_LABELS[info.difficulty] || info.difficulty : "-"}
                   </td>
                   {withCode.map((c) => {
-                    const item = c.code!.items.find((i) => i.probe_id === p);
+                    const item = c[cat]!.items.find((i) => i.probe_id === p);
                     return (
                       <td key={c.provider_model_id} className="num" style={rateStyle(item?.rate)}>
                         {pct(item?.rate)}
@@ -887,6 +887,7 @@ export default function TextReportPage() {
           <VerdictCard report={report} />
           <ScoreSummaryCard report={report} />
           {report.calibration ? null : <CodeScoreTable channels={report.channels} />}
+          {report.calibration ? null : <CodeScoreTable channels={report.channels} cat="contest" />}
           {report.calibration ? null : <ToolsScoreTable channels={report.channels} />}
           {report.calibration ? null : <LongContextTable channels={report.channels} />}
           <SvgGallery items={report.svg_gallery || []} channels={report.channels} />
@@ -1008,6 +1009,7 @@ export default function TextReportPage() {
           </div>
 
           {report.calibration ? null : <CodeItemTable channels={report.channels} />}
+          {report.calibration ? null : <CodeItemTable channels={report.channels} cat="contest" />}
           <TokenizerTable channels={report.channels} />
         </>
       )}

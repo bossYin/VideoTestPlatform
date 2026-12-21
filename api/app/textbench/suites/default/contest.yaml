@@ -1,5 +1,6 @@
-# 竞赛题（type: contest）的公开示例：题面像算法竞赛，带数据范围和样例，隐藏测试里有规模测试，暴力解法会超时。
-# 正式题库里的竞赛题取自公开竞赛题库（如 LiveCodeBench）里主流模型做错的题，先校准再进档位（docs/11 · 11.5）。
+# 竞赛题（contest 类别）的公开示例：题面像算法竞赛，带数据范围和样例，隐藏测试里有规模测试，暴力解法会超时。
+# 格式同代码题，见 app/textbench/probes/contest.py。正式题库里的竞赛题取自公开竞赛题库（LiveCodeBench）里
+# 主流模型做错、校准后确实能拉开差距的题（docs/11 · 11.5）。
 items:
   - id: divisible-pairs
     type: contest

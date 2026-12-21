@@ -103,7 +103,7 @@ def check_suite(suite_id: str) -> list[dict[str, Any]]:
 
     suite = get_suite(suite_id)
     rows = []
-    for item in suite.items.get("code", []):
+    for item in suite.items.get("code", []) + suite.items.get("contest", []):
         result = self_check(item)
         if result is None:
             rows.append({"probe_id": item.probe_id, "status": "no_solution"})

@@ -256,7 +256,7 @@ export function svgDataUrl(svg: string): string {
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
 
-export const SCORE_CATEGORIES = ["code", "tools", "long_context"] as const;
+export const SCORE_CATEGORIES = ["code", "contest", "tools", "long_context"] as const;
 
 // 和后端 stats.describe 同样的写法
 export function describePaired(p: Paired, a: string, b: string): string {
@@ -312,6 +312,7 @@ export type Channel = {
   perf: Perf;
   fingerprint?: Fingerprint;
   code?: CodeSummary;
+  contest?: CodeSummary;
   tools?: ToolsSummary;
   long_context?: LongContextSummary;
   // 和同一标准模型的参照（原厂）逐类配对比较；批次结束后才有
@@ -357,6 +358,7 @@ export type TextReport = {
 export const CATEGORY_LABELS: Record<string, string> = {
   fingerprint: "指纹",
   code: "代码",
+  contest: "竞赛题",
   tools: "工具调用",
   long_context: "长上下文",
   svg: "SVG",

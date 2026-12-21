@@ -18,8 +18,13 @@ from typing import Any
 
 from . import stats
 
-CATEGORIES = ("code", "tools", "long_context")
-CATEGORY_LABELS = {"code": "代码题", "tools": "工具调用", "long_context": "长上下文"}
+CATEGORIES = ("code", "contest", "tools", "long_context")
+CATEGORY_LABELS = {
+    "code": "代码题",
+    "contest": "竞赛题",
+    "tools": "工具调用",
+    "long_context": "长上下文",
+}
 MIN_ITEMS = 10
 MIN_DROP = 15.0
 LEVELS = ("A", "B", "C", "D")

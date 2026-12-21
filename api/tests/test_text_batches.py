@@ -280,7 +280,8 @@ async def test_claim_skips_saturated_and_recover_requeues(admin_client, session)
 # ---------------- 代码题端到端 ----------------
 
 SOLUTIONS = {
-    item.data["entry"]: item.data["solution"] for item in get_suite("default").items["code"]
+    item.data["entry"]: item.data["solution"]
+    for item in get_suite("default").items["code"] + get_suite("default").items["contest"]
 }
 
 
@@ -339,6 +340,39 @@ async def test_code_items_are_graded_in_sandbox(admin_client, session):
     scores = {c["provider_model_id"]: c["code"]["score"] for c in report["channels"]}
     assert scores == {ids["ref"]: 100.0, ids["target"]: 0.0}
     assert report["channels"][0]["code"]["items_graded"] == 5
+
+
+async def test_contest_items_graded_as_own_category(admin_client, session):
+    root = Path(settings.data_dir) / "suites" / "contest-only"
+    root.mkdir(parents=True, exist_ok=True)
+    shutil.copy(BUILTIN_DIR / "default" / "contest.yaml", root / "contest.yaml")
+    (root / "suite.yaml").write_text(
+        "name: 仅竞赛题\ntiers:\n  quick:\n    categories:\n      contest: {count: all, samples: 2}\n",
+        encoding="utf-8",
+    )
+    try:
+        ids = await setup_channels(admin_client)
+        resp = await create(admin_client, [ids["target"], ids["ref"]], suite_id="contest-only")
+        assert resp.status_code == 201, resp.text
+        assert resp.json()["job_count"] == 2 * 2
+        batch_id = resp.json()["batch_id"]
+        router = RelayRouter(
+            {
+                REF_HOST: FakeTextRelay(responder=code_responder(correct=True)),
+                TARGET_HOST: FakeTextRelay(responder=code_responder(correct=False)),
+            }
+        )
+        await run_all(router, session)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+
+    jobs = (await session.scalars(select(TextJob).where(TextJob.batch_id == batch_id))).all()
+    assert {j.category for j in jobs} == {"contest"}
+    assert all(j.status == "succeeded" for j in jobs)
+    report = (await admin_client.get(f"/api/text/batches/{batch_id}")).json()
+    scores = {c["provider_model_id"]: c["contest"]["score"] for c in report["channels"]}
+    assert scores == {ids["ref"]: 100.0, ids["target"]: 0.0}
+    assert all("code" not in c for c in report["channels"])
 
 
 TOOL_ITEMS = {item.data["prompt"]: item for item in get_suite("default").items["tools"]}

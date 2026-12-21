@@ -21,7 +21,7 @@ import yaml
 from ..core.config import settings
 
 BUILTIN_DIR = Path(__file__).parent / "suites"
-CATEGORIES = ("fingerprint", "code", "tools", "long_context", "svg")
+CATEGORIES = ("fingerprint", "code", "contest", "tools", "long_context", "svg")
 VERSION_LENGTH = 12
 # 出题校准用的内置档位：每题 1 次（docs/11 · 11.8）。完整档的代码题按标签选题时，
 # 校准只跑完整档那些题；否则跑全部代码题。

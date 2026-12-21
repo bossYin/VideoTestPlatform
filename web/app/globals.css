@@ -860,12 +860,16 @@ a.ref-item:hover { box-shadow: var(--shadow); transform: translateY(-1px); }
 .manual-toc a:hover { color: var(--text); background: var(--surface-3); }
 .manual-toc a.active { color: var(--text); font-weight: 650; }
 .manual-body { max-width: 860px; }
-.manual-body .card { scroll-margin-top: calc(var(--manual-head) + 4px); }
+.manual-body .card { padding: 26px 28px; scroll-margin-top: calc(var(--manual-head) + 4px); }
 .manual-body p, .manual-body li { font-size: 14px; line-height: 1.75; color: var(--text); }
 .manual-body p { margin: 0 0 10px; }
 .manual-body ol, .manual-body ul { margin: 0 0 12px; padding-left: 22px; }
 .manual-body li + li { margin-top: 4px; }
-.manual-body h3 { font-size: 14px; font-weight: 650; margin: 18px 0 8px; }
+.manual-part-title { font-size: 18px; font-weight: 700; margin: 0 0 4px; letter-spacing: -.01em; }
+.manual-sub { padding-top: 20px; scroll-margin-top: calc(var(--manual-head) + 4px); }
+.manual-sub + .manual-sub { margin-top: 20px; border-top: 1px solid var(--border); }
+.manual-sub-title { font-size: 15px; font-weight: 650; margin: 0 0 10px; }
+.manual-body h4 { font-size: 14px; font-weight: 650; margin: 18px 0 8px; }
 .manual-body .hint { margin: 0 0 10px; }
 .manual-body b { font-weight: 650; }
 .manual-body .kbd { display: inline-block; font-size: 12px; padding: 0 6px; border-radius: 6px; background: var(--surface-3); border: 1px solid var(--border); }

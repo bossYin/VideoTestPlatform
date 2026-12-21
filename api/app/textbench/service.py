@@ -238,6 +238,7 @@ def _observation(job: TextJob) -> fingerprint.Observation:
 
 def _call_stat(job: TextJob) -> perf.CallStat:
     usage = job.usage_json or {}
+    later_prompt, later_cached = perf.later_turns(usage)
     return perf.CallStat(
         ok=job.status == "succeeded",
         ttft_ms=job.ttft_ms,
@@ -247,6 +248,8 @@ def _call_stat(job: TextJob) -> perf.CallStat:
         reasoning_tokens=usage.get("reasoning_tokens"),
         content_chars=len(job.content or ""),
         error_code=job.error_code if job.status == "failed" else None,
+        later_prompt_tokens=later_prompt,
+        later_cached_tokens=later_cached,
     )
 
 

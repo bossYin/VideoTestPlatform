@@ -127,3 +127,30 @@ async def test_recover_stale_requeues_inflight_jobs_and_keeps_task_id(admin_clie
     jobs = await jobs_of(session, batch_id)
     assert {j.status for j in jobs} == {"pending"}
     assert "task-keep" in {j.provider_task_id for j in jobs}
+
+
+def test_store_result_keeps_per_turn_usage():
+    from app.textbench.adapters.base import ChatResult, Usage
+    from app.textbench.runner import _store_result
+
+    class Job:
+        pass
+
+    job = Job()
+    _store_result(
+        job,
+        [
+            ChatResult(usage=Usage(prompt_tokens=100, cached_tokens=0)),
+            ChatResult(content="好", usage=Usage(prompt_tokens=150, cached_tokens=128)),
+        ],
+    )
+    assert job.usage_json["turns"] == 2
+    assert job.usage_json["cached_tokens"] == 128
+    assert job.usage_json["per_turn"] == [
+        {"prompt_tokens": 100, "cached_tokens": 0},
+        {"prompt_tokens": 150, "cached_tokens": 128},
+    ]
+
+    single = Job()
+    _store_result(single, [ChatResult(usage=Usage(prompt_tokens=10))])
+    assert "per_turn" not in single.usage_json

@@ -16,6 +16,20 @@ class CallStat:
     reasoning_tokens: int | None
     content_chars: int
     error_code: str | None = None
+    # 多轮对话第 2 轮起的输入 token 和其中命中缓存的 token（没有按轮记录或没报缓存时为空）
+    later_prompt_tokens: int | None = None
+    later_cached_tokens: int | None = None
+
+
+def later_turns(usage: dict[str, Any]) -> tuple[int | None, int | None]:
+    """多轮题第 2 轮起的输入 token 合计和命中缓存的合计；任一轮没报缓存就不算这道题。"""
+    turns = (usage or {}).get("per_turn") or []
+    later = turns[1:]
+    if not later or any(
+        t.get("prompt_tokens") is None or t.get("cached_tokens") is None for t in later
+    ):
+        return None, None
+    return sum(t["prompt_tokens"] for t in later), sum(t["cached_tokens"] for t in later)
 
 
 def percentile(values: list[float], q: float) -> float | None:
@@ -61,6 +75,10 @@ def summarize(
         visible_tokens += c.completion_tokens - (c.reasoning_tokens or 0)
         visible_chars += c.content_chars
 
+    later = [c for c in ok if c.later_prompt_tokens and c.later_cached_tokens is not None]
+    later_prompt = sum(c.later_prompt_tokens or 0 for c in later)
+    later_cached = sum(c.later_cached_tokens or 0 for c in later)
+
     prompt_total = sum(c.prompt_tokens or 0 for c in ok)
     completion_total = sum(c.completion_tokens or 0 for c in ok)
     return {
@@ -75,6 +93,9 @@ def summarize(
         "tokens_per_char": _round(visible_tokens / visible_chars, 3) if visible_chars else None,
         "prompt_tokens": prompt_total,
         "completion_tokens": completion_total,
+        # 会话缓存命中率：多轮题第 2 轮起，重发的对话有多少输入 token 命中了缓存
+        "session_cache_rate": _round(later_cached / later_prompt, 3) if later_prompt else None,
+        "session_cache_jobs": len(later),
         "cost": round((prompt_total * price_input + completion_total * price_output) / 1e6, 4),
     }
 

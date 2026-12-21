@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from app.textbench.perf import CallStat, compare_usage, percentile, summarize
+from app.textbench.perf import CallStat, compare_usage, later_turns, percentile, summarize
 
 
 def call(
@@ -50,3 +50,29 @@ def test_usage_inflation_warning():
     assert compare_usage({"tokens_per_char": 0.8}, {"tokens_per_char": 0.5})["status"] == "warn"
     assert compare_usage({"tokens_per_char": 0.52}, {"tokens_per_char": 0.5})["status"] == "ok"
     assert compare_usage({"tokens_per_char": None}, {"tokens_per_char": 0.5})["status"] == "unknown"
+
+
+def test_later_turns_only_counts_from_second_turn():
+    usage = {
+        "per_turn": [
+            {"prompt_tokens": 1000, "cached_tokens": 900},
+            {"prompt_tokens": 1200, "cached_tokens": 1024},
+            {"prompt_tokens": 1500, "cached_tokens": 1152},
+        ]
+    }
+    # 第 1 轮的命中可能来自以前跑过同一道题，不算
+    assert later_turns(usage) == (2700, 2176)
+    assert later_turns({}) == (None, None)
+    assert later_turns({"per_turn": [{"prompt_tokens": 10, "cached_tokens": 0}]}) == (None, None)
+    # 有一轮没报缓存，整道题不算
+    missing = {"per_turn": [{"prompt_tokens": 10}, {"prompt_tokens": 20, "cached_tokens": None}]}
+    assert later_turns(missing) == (None, None)
+
+
+def test_session_cache_rate():
+    multi = CallStat(True, 100, 1100, 30, 50, None, 100, None, 2000, 1500)
+    other = CallStat(True, 100, 1100, 30, 50, None, 100, None, 1000, 0)
+    stats = summarize([call(), multi, other])
+    assert stats["session_cache_rate"] == pytest.approx(0.5)
+    assert stats["session_cache_jobs"] == 2
+    assert summarize([call()])["session_cache_rate"] is None

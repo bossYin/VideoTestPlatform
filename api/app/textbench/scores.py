@@ -237,6 +237,7 @@ def perf_json(channel: dict[str, Any]) -> dict[str, Any]:
         "ttft_p90_ms": perf.get("ttft_p90_ms"),
         "speed_p50_tps": perf.get("speed_p50_tps"),
         "error_rate": perf.get("error_rate"),
+        "session_cache_rate": perf.get("session_cache_rate"),
         "cost": cost,
         # 每道能力题平均花多少钱（含采样次数）
         "cost_per_item": round(cost / items, 6) if cost is not None and items else None,

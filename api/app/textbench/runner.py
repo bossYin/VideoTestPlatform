@@ -137,6 +137,11 @@ def _store_result(job: TextJob, results: list[ChatResult]) -> None:
     }
     if len(results) > 1:
         job.usage_json["turns"] = len(results)
+        # 每轮的输入用量：第 2 轮起会重发前面的对话，用来算会话内的缓存命中率
+        job.usage_json["per_turn"] = [
+            {"prompt_tokens": r.usage.prompt_tokens, "cached_tokens": r.usage.cached_tokens}
+            for r in results
+        ]
     job.finish_reason = last.finish_reason
     job.upstream_model = next((r.model for r in results if r.model), None)
     job.ttft_ms = results[0].ttft_ms

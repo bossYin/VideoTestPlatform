@@ -6,7 +6,7 @@
 
 题目格式（suites/<题库>/code/*.yaml）：
     id          题目 ID
-    type        spec / bugfix / modify / algo / stdlib / project（大任务）/ reasoning（推理题）
+    type        spec / bugfix / modify / algo / stdlib / project（大任务）/ reasoning（推理题）/ contest（竞赛题）
     difficulty  easy / medium / hard
     scoring     all（默认，全对才得分）/ partial（按通过比例给分）/ groups（按组给分）
     groups      scoring: groups 时必填：和 tests 一样长的列表，每条测试属于哪一组（组名）
@@ -30,7 +30,7 @@ from ..suite import ProbeItem
 from .base import ModelInfo, output_budget, simple_request
 
 CATEGORY = "code"
-TYPES = ("spec", "bugfix", "modify", "algo", "stdlib", "project", "reasoning")
+TYPES = ("spec", "bugfix", "modify", "algo", "stdlib", "project", "reasoning", "contest")
 SCORINGS = ("all", "partial", "groups")
 DIFFICULTIES = ("easy", "medium", "hard")
 # 普通模型的上限

@@ -369,6 +369,9 @@ export const CODE_TYPE_LABELS: Record<string, string> = {
   modify: "改代码",
   algo: "算法",
   stdlib: "标准库",
+  project: "大任务",
+  reasoning: "推理题",
+  contest: "竞赛题",
 };
 
 export const TOOL_TYPE_LABELS: Record<string, string> = {

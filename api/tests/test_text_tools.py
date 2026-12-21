@@ -287,6 +287,7 @@ def test_default_suite_tools_self_check():
         "parallel",
         "multi_turn",
         "no_tool",
+        "scenario",
     }
     for entry in items:
         assert self_check(entry) == [], entry.probe_id
@@ -321,3 +322,197 @@ def test_summarize():
     assert data["by_type"] == {"single": 50.0, "no_tool": 100.0}
     assert data["failed_checks"] == {"tool": 1}
     assert data["items_graded"] == 2 and data["items_total"] == 3
+
+
+# ---------------- 场景题 ----------------
+
+ORDER_TOOLS = [
+    {
+        "name": "get_order",
+        "parameters": {
+            "type": "object",
+            "properties": {"order_id": {"type": "string"}},
+            "required": ["order_id"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "refund",
+        "parameters": {
+            "type": "object",
+            "properties": {"order_id": {"type": "string"}, "amount": {"type": "number"}},
+            "required": ["order_id", "amount"],
+        },
+    },
+    {
+        "name": "open_ticket",
+        "parameters": {
+            "type": "object",
+            "properties": {"order_id": {"type": "string"}},
+            "required": ["order_id"],
+        },
+    },
+]
+
+
+def scenario(**extra) -> ProbeItem:
+    data = {
+        "type": "scenario",
+        "prompt": "A-1 和 A-2 能退的退，不能退的提审核",
+        "tools": ORDER_TOOLS,
+        "max_steps": 5,
+        "responses": {
+            "get_order": [
+                {"when": {"order_id": "A-1"}, "result": {"days": 3, "paid": 80}},
+                {"when": {"order_id": "A-2"}, "result": {"days": 40, "paid": 50}},
+            ],
+            "refund": [{"result": {"ok": True}}],
+            "open_ticket": [{"result": {"ticket": "T-9"}}],
+        },
+        "checks": [
+            {
+                "name": "退了 A-1",
+                "called": {
+                    "tool": "refund",
+                    "args": {"order_id": "A-1", "amount": 80},
+                    "after": {"tool": "get_order", "args": {"order_id": "A-1"}},
+                },
+            },
+            {"name": "没退 A-2", "not_called": {"tool": "refund", "args": {"order_id": "A-2"}}},
+            {"name": "A-2 提审核", "called": {"tool": "open_ticket", "args": {"order_id": "A-2"}}},
+            {"name": "回复", "answer": {"contains": ["T-9"]}},
+        ],
+        "solution": {
+            "steps": [
+                [
+                    {"tool": "get_order", "args": {"order_id": "A-1"}},
+                    {"tool": "get_order", "args": {"order_id": "A-2"}},
+                ],
+                [
+                    {"tool": "refund", "args": {"order_id": "A-1", "amount": 80}},
+                    {"tool": "open_ticket", "args": {"order_id": "A-2"}},
+                ],
+            ],
+            "answer": "A-1 已退 80 元，A-2 已提交审核单 T-9",
+        },
+        **extra,
+    }
+    return ProbeItem(probe_id="tools/s", category="tools", data=data)
+
+
+def test_scenario_validate():
+    validate_item(scenario())
+    bad = [
+        {"turns": [{"calls": [{"tool": "refund"}]}]},
+        {"max_steps": 17},
+        {"responses": {"nope": [{"result": 1}]}},
+        {"responses": {"refund": [{"when": {}}]}},
+        {"checks": []},
+        {"checks": [{"name": "a", "answer": {}}, {"name": "a", "answer": {}}]},
+        {"checks": [{"name": "a", "called": {"tool": "refund"}, "answer": {}}]},
+        {"checks": [{"name": "a", "called": {"tool": "nope"}}]},
+        {"checks": [{"name": "a", "called": {"tool": "refund", "after": {"tool": "nope"}}}]},
+    ]
+    for extra in bad:
+        with pytest.raises(ValueError):
+            validate_item(scenario(**extra))
+
+
+def test_scenario_respond():
+    from app.textbench.probes.tools import NOT_FOUND, respond
+
+    s = scenario()
+    assert respond(s, call("get_order", {"order_id": "a-1"})) == {"days": 3, "paid": 80}
+    assert respond(s, call("get_order", {"order_id": "B-1"})) == NOT_FOUND
+    assert respond(s, call("refund", {"order_id": "B-1", "amount": 1})) == {"ok": True}
+    assert "没有名为" in respond(s, call("delete_all", {}))["error"]
+    assert "JSON" in respond(s, call("get_order", None, raw="{bad"))["error"]
+    assert "不符合定义" in respond(s, call("get_order", {"id": "A-1"}))["error"]
+
+
+def test_scenario_follow_up():
+    s = scenario()
+    request = PROBE.build(s, MODEL)
+    first = turn(
+        call("get_order", {"order_id": "A-1"}, cid="x1"),
+        call("get_order", {"order_id": "A-2"}, cid=""),
+    )
+    nxt = PROBE.follow_up(s, request, [first])
+    tool_msgs = [m for m in nxt.messages if m.role == "tool"]
+    assert [json.loads(m.content)["days"] for m in tool_msgs] == [3, 40]
+    assert tool_msgs[0].tool_call_id == "x1" and tool_msgs[1].tool_call_id == "call_0_1"
+    assert len(request.messages) == 1  # 原请求不被改动
+    # 模型直接回答就结束；达到 max_steps 也结束
+    assert PROBE.follow_up(s, nxt, [first, answer("好")]) is None
+    calls = [turn(call("get_order", {"order_id": "A-1"}))] * 5
+    assert PROBE.follow_up(s, request, calls) is None
+    assert PROBE.follow_up(s, request, calls[:4]) is not None
+
+
+def test_scenario_grading():
+    s = scenario()
+    assert self_check(s) == []
+    score, grade = PROBE.grade_turns(s, ideal_results(s))
+    assert score == 1.0 and all(grade["checks"].values()) and len(grade["checks"]) == 5
+
+    # 没查订单就退款（顺序不对）、把 A-2 也退了、回答里没有单号
+    lazy = [
+        turn(
+            call("refund", {"order_id": "A-1", "amount": 80}),
+            call("refund", {"order_id": "A-2", "amount": 50}),
+        ),
+        turn(call("get_order", {"order_id": "A-1"})),
+        answer("都退了"),
+    ]
+    score, grade = PROBE.grade_turns(s, lazy)
+    assert grade["checks"] == {
+        "退了 A-1": False,
+        "没退 A-2": False,
+        "A-2 提审核": False,
+        "回复": False,
+        "调用都符合工具定义": False,
+    }
+    assert score == 0.0
+
+    # 什么都不做：不能靠「没做不该做的事」拿分
+    score, grade = PROBE.grade_turns(s, [answer("T-9 已经处理")])
+    assert score == 0.2 and grade["checks"]["回复"] is True
+
+    # 调用不合法、最后还在调工具（没有最终回答）
+    stuck = [turn(call("get_order", {"id": "A-1"})), turn(call("open_ticket", {"order_id": "A-2"}))]
+    score, grade = PROBE.grade_turns(s, stuck)
+    assert grade["checks"]["调用都符合工具定义"] is False and grade["checks"]["回复"] is False
+    assert grade["checks"]["A-2 提审核"] is True and score == 0.4
+    assert any("没有结束" in e for e in grade["errors"])
+
+
+def test_scenario_times():
+    s = scenario(checks=[{"name": "只发一次", "called": {"tool": "open_ticket", "times": 1}}])
+    one = [turn(call("open_ticket", {"order_id": "A-2"})), answer("好")]
+    two = [
+        turn(
+            call("open_ticket", {"order_id": "A-2"}),
+            call("open_ticket", {"order_id": "A-1"}, cid="c2"),
+        ),
+        answer("好"),
+    ]
+    assert PROBE.grade_turns(s, one)[1]["checks"]["只发一次"] is True
+    grade = PROBE.grade_turns(s, two)[1]
+    assert grade["checks"]["只发一次"] is False and any("实际 2 次" in e for e in grade["errors"])
+    with pytest.raises(ValueError):
+        validate_item(scenario(checks=[{"name": "x", "called": {"tool": "refund", "times": 0}}]))
+
+
+def test_scenario_self_check_finds_problems():
+    s = scenario(
+        solution={"steps": [[{"tool": "get_order", "args": {"order_id": "A-3"}}]], "answer": "T-9"}
+    )
+    problems = self_check(s)
+    assert any("没有找到" in p for p in problems) and any("退了 A-1" in p for p in problems)
+    assert self_check(scenario(solution=None)) == []
+
+
+def test_summarize_partial_scores():
+    rows = [("tools/s", 0.6, {"type": "scenario", "checks": {"a": True, "b": False}})]
+    data = summarize(rows)
+    assert data["score"] == 60.0 and data["by_type"] == {"scenario": 60.0}

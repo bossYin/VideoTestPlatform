@@ -375,6 +375,7 @@ export const TOOL_TYPE_LABELS: Record<string, string> = {
   parallel: "并行调用",
   multi_turn: "多轮",
   no_tool: "不该调用",
+  scenario: "场景",
 };
 
 export const TOOL_CHECK_LABELS: Record<string, string> = {

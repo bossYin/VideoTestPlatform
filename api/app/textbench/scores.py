@@ -1,6 +1,6 @@
 """能力分、通道之间的比较和榜单成绩（docs/11 · 11.6）。
 
-报告里每个通道各类别的汇总（code / tools / long_context）都带 items（每道题的通过率），
+报告里每个通道各类别的汇总（code / contest / tools / long_context）都带 items（每道题的通过率），
 这里在此基础上加置信区间、做排名和配对比较，批次结束时把成绩写入 text_scores。
 """
 
@@ -18,7 +18,7 @@ from . import stats, verdict
 from .probes import fingerprint
 
 # 计入能力分的类别（指纹、性能不计分）
-CATEGORIES = ("code", "tools", "long_context")
+CATEGORIES = ("code", "contest", "tools", "long_context")
 FINISHED = ("done", "partial")
 
 

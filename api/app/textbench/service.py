@@ -383,6 +383,7 @@ async def batch_report(
             )
         for category, summarize in (
             ("code", code_probe.summarize),
+            ("contest", code_probe.summarize),
             ("tools", tools_probe.summarize),
         ):
             rows = [j for j in channel["_rows"] if j.category == category]

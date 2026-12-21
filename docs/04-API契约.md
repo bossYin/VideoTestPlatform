@@ -432,7 +432,7 @@ data: {}
   "rankings": {"overall": [...], "code": [{"key": "7", "rank": 3, "tier": 1, "score": 70.0, "ci": [...], "items": 10, "vs_leader": {...}}]}
 }
 ```
-**综合分** `composite`：代码 70%、工具调用 30%，长上下文不计入，在这张榜实际出现的类别里重新归一（`weights`）。缺任何一类成绩的通道 `score` 为 `null`，`missing` 列出缺的类别，排在最后。区间按类别各自重抽样后加权得到。`rankings.overall` 是综合排名和梯队，`vs_reference.overall` 是综合分的配对比较；行按综合分从高到低排。
+**综合分** `composite`：代码 60%、工具调用 20%、竞赛题 20%（`contest`，2026-12-21 起），长上下文不计入，在这张榜实际出现的类别里重新归一（`weights`）。缺任何一类成绩的通道 `score` 为 `null`，`missing` 列出缺的类别，排在最后。区间按类别各自重抽样后加权得到。`rankings.overall` 是综合排名和梯队，`vs_reference.overall` 是综合分的配对比较；行按综合分从高到低排。
 每个通道一行，取这张榜下最近一次成绩；`runs` 是这个通道在这张榜下测过几次；`stale` 表示超过 30 天。`vs_reference` 是和同一标准模型原厂基准的配对比较（参照自身和没有基准的为 `null`）。`rankings` 是各类别的排名和梯队，`key` 对应行的 `key`。没有成绩时 `version` 为 `null`、`rows` 为空。
 
 ### GET /api/text/leaderboard/drawings?suite_id=

@@ -24,11 +24,12 @@ import { RatedGallery } from "./rated-gallery";
 import { useSvgRatings } from "../../components/svg-view";
 import { IconPlus, IconTrophy } from "../../components/icons";
 
-type SortKey = "overall" | "code" | "tools" | "long_context" | "ttft" | "speed" | "cache" | "cost";
+type SortKey = "overall" | "code" | "contest" | "tools" | "long_context" | "ttft" | "speed" | "cache" | "cost";
 
 const SORTS: { key: SortKey; label: string }[] = [
   { key: "overall", label: "综合" },
   { key: "code", label: "代码" },
+  { key: "contest", label: "竞赛题" },
   { key: "tools", label: "工具调用" },
   { key: "long_context", label: "长上下文" },
   { key: "ttft", label: "首字延迟" },
@@ -271,7 +272,7 @@ export default function LeaderboardPage() {
     }
   }
 
-  const COLS = 13;
+  const COLS = 14;
   let lastTier: number | null | undefined = undefined;
 
   return (
@@ -437,6 +438,7 @@ export default function LeaderboardPage() {
                     综合
                   </th>
                   <th className="num">代码</th>
+                  <th className="num">竞赛题</th>
                   <th className="num">工具调用</th>
                   <th className="num">长上下文</th>
                   <th className="num">首字延迟</th>
@@ -498,6 +500,9 @@ export default function LeaderboardPage() {
                           <Score c={row.categories.code} />
                         </td>
                         <td className="num">
+                          <Score c={row.categories.contest} />
+                        </td>
+                        <td className="num">
                           <Score c={row.categories.tools} />
                         </td>
                         <td className="num">
@@ -554,6 +559,7 @@ export default function LeaderboardPage() {
                                   <tr>
                                     <th>时间</th>
                                     <th className="num">代码</th>
+                                    <th className="num">竞赛题</th>
                                     <th className="num">工具调用</th>
                                     <th className="num">长上下文</th>
                                   </tr>
@@ -565,6 +571,7 @@ export default function LeaderboardPage() {
                                         <Link href={`/text/${h.batch_id}`}>{when(h.created_at)}</Link>
                                       </td>
                                       <td className="num">{fmt(h.categories.code?.score, 1)}</td>
+                                      <td className="num">{fmt(h.categories.contest?.score, 1)}</td>
                                       <td className="num">{fmt(h.categories.tools?.score, 1)}</td>
                                       <td className="num">{fmt(h.categories.long_context?.score, 1)}</td>
                                     </tr>

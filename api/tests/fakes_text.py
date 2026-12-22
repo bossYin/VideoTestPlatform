@@ -31,7 +31,7 @@ def openai_stream(
     reasoning: str = "",
     tool_calls: list[dict[str, Any]] | None = None,
     usage: dict[str, Any] | None = None,
-    finish: str = "stop",
+    finish: str | None = "stop",
     pieces: int = 3,
 ) -> bytes:
     events: list[tuple[str, Any]] = []

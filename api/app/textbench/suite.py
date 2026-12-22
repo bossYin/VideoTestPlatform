@@ -318,16 +318,32 @@ def list_suites() -> list[dict[str, Any]]:
                 "builtin": suite.builtin,
                 "leaderboard": suite.leaderboard,
                 "items": suite.item_count(),
-                "tiers": [
-                    {
-                        "key": t.key,
-                        "label": t.label,
-                        "calls_per_model": sum(n for _, n in suite.select(t.key)),
-                    }
-                    for t in suite.all_tiers().values()
-                ],
+                "tiers": [_tier_info(suite, t.key, t.label) for t in suite.all_tiers().values()],
             }
         )
     if any(not s["builtin"] and "error" not in s for s in result):
         result = [s for s in result if not s["builtin"]]
     return result
+
+
+def _tier_info(suite: Suite, key: str, label: str) -> dict[str, Any]:
+    """档位的摘要：每个模型的调用次数，以及每类题选了几道、每题跑几次（新建测评页的说明用）。"""
+    chosen = suite.select(key)
+    contents: list[dict[str, Any]] = []
+    for category in CATEGORIES:
+        picked = [n for item, n in chosen if item.category == category]
+        if picked:
+            contents.append(
+                {
+                    "category": category,
+                    "items": len(picked),
+                    "samples": sorted(set(picked)),
+                    "calls": sum(picked),
+                }
+            )
+    return {
+        "key": key,
+        "label": label,
+        "calls_per_model": sum(n for _, n in chosen),
+        "contents": contents,
+    }

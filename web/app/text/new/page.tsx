@@ -21,7 +21,7 @@ export default function NewTextBatchPage() {
   const [suites, setSuites] = useState<Suite[]>([]);
   const [groups, setGroups] = useState<TargetGroup[]>([]);
   const [suiteId, setSuiteId] = useState("");
-  const [tier, setTier] = useState("quick");
+  const [tier, setTier] = useState("full");
   const [selected, setSelected] = useState<number[]>([]);
   const [name, setName] = useState("");
   const [error, setError] = useState("");
@@ -33,10 +33,13 @@ export default function NewTextBatchPage() {
   useEffect(() => {
     Promise.all([api<Suite[]>("/api/text/suites"), api<TargetGroup[]>("/api/text/targets")])
       .then(([s, g]) => {
-        setSuites(s);
+        // 只列出榜的题库（suite.yaml 写了 leaderboard: false 的试跑、校准题库不列）；全都不出榜时退回列出全部
+        const listed = s.filter((x) => x.leaderboard !== false);
+        const shown = listed.some((x) => !x.error) ? listed : s;
+        setSuites(shown);
         setGroups(g);
         // 默认选第一个能用的私有题库；内置题库只是示例，分数和正式题库不能比
-        const ok = s.filter((x) => !x.error);
+        const ok = shown.filter((x) => !x.error);
         setSuiteId((cur) => cur || (ok.find((x) => !x.builtin) ?? ok[0])?.id || "");
       })
       .catch((err) => {
@@ -50,7 +53,17 @@ export default function NewTextBatchPage() {
   }, [router]);
 
   const suite = suites.find((s) => s.id === suiteId && !s.error);
-  const tierInfo = suite?.tiers?.find((t) => t.key === tier);
+  // 校准档只给命令行筛题用，页面上不列；完整档放最前面
+  const tiers = useMemo(() => {
+    const list = (suite?.tiers || []).filter((t) => t.key !== CALIBRATE_TIER);
+    return [...list.filter((t) => t.key === "full"), ...list.filter((t) => t.key !== "full")];
+  }, [suite]);
+  const tierInfo = tiers.find((t) => t.key === tier);
+
+  // 换了题库、当前档位在新题库里没有时，回到完整档（没有就第一个）
+  useEffect(() => {
+    if (tiers.length && !tiers.some((t) => t.key === tier)) setTier(tiers[0].key);
+  }, [tiers, tier]);
 
   const calibrating = tier === CALIBRATE_TIER;
 
@@ -180,7 +193,7 @@ export default function NewTextBatchPage() {
                 <div className="field">
                   <div className="field-label">档位</div>
                   <div className="chip-row">
-                    {(suite?.tiers || []).map((t) => (
+                    {tiers.map((t) => (
                       <span
                         key={t.key}
                         className={"chip" + (tier === t.key ? " active" : "")}
@@ -191,11 +204,28 @@ export default function NewTextBatchPage() {
                     ))}
                   </div>
                   <div className="hint">
+                    {tierInfo?.contents?.length ? (
+                      <div style={{ marginBottom: 4 }}>
+                        包含：
+                        {tierInfo.contents
+                          .map(
+                            (p) =>
+                              `${CATEGORY_LABELS[p.category] || p.category} ${p.items} 道` +
+                              (p.samples.length === 1 ? `（每题 ${p.samples[0]} 次）` : `（共 ${p.calls} 次）`),
+                          )
+                          .join("、")}
+                        ；每个通道共 {tierInfo.calls_per_model} 次调用
+                      </div>
+                    ) : null}
                     {calibrating
                       ? "校准：只跑代码题，每题 1 次，不分参照。选 3 到 5 个强弱不同的通道，用来按区分度筛题"
                       : tier === DRAW_TIER
-                        ? "绘图：只画 SVG（鹈鹕骑自行车等 3 道题，每题画一张），几分钟出图；不算能力分，画的图进榜单的画廊"
-                        : "快速档用于日常巡检；只有完整档的成绩进榜单"}
+                        ? "绘图：只画 SVG，几分钟出图；不算能力分，画的图进榜单的画廊"
+                        : tier === "full"
+                          ? "完整档：成绩进榜单"
+                          : tier === "contest"
+                            ? "竞赛档：只跑竞赛题，单独看竞赛题得分，不进综合榜单"
+                            : "快速档：题少，用于日常巡检，不进榜单"}
                   </div>
                 </div>
                 <div className="field full">

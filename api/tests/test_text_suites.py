@@ -145,3 +145,18 @@ def test_leaderboard_flag(tmp_path, monkeypatch):
     assert listed["main"]["leaderboard"] is True
     assert listed["trial"]["leaderboard"] is False
     assert get_suite("trial").tiers
+
+
+def test_tier_contents_listed(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "data_dir", str(tmp_path))
+    make_suite(tmp_path / "suites" / "main")
+    tiers = {t["key"]: t for t in {s["id"]: s for s in list_suites()}["main"]["tiers"]}
+    # 新建测评页靠 contents 写出每个档位包含哪些题、每题几次
+    assert tiers["quick"]["contents"] == [
+        {"category": "fingerprint", "items": 2, "samples": [1], "calls": 2}
+    ]
+    # 题目 c 自己写了 samples: 3，所以这一类的次数不止一种
+    assert tiers["full"]["contents"] == [
+        {"category": "fingerprint", "items": 3, "samples": [2, 3], "calls": 7}
+    ]
+    assert tiers["full"]["calls_per_model"] == 7

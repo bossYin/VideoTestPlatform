@@ -120,6 +120,11 @@ export type CodeSummary = {
   items: CodeItem[];
 };
 
+/** 调用失败的错误码里需要单独说明的；其余直接显示错误码。 */
+export function errorLabel(code: string): string {
+  return code === "UPSTREAM_TIMEOUT" ? "上游超时" : code;
+}
+
 export type ToolsSummary = {
   score: number | null;
   // 95% 置信区间（按题重抽样），0 到 100
@@ -129,6 +134,8 @@ export type ToolsSummary = {
   samples: number;
   by_type: Record<string, number>;
   failed_checks: Record<string, number>;
+  // 跑到中转时长上限才断的次数，按 0 分计入
+  upstream_timeouts?: number;
   items: { probe_id: string; type: string | null; samples: number; rate: number | null }[];
 };
 

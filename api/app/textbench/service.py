@@ -250,6 +250,7 @@ def _call_stat(job: TextJob) -> perf.CallStat:
         error_code=job.error_code if job.status == "failed" else None,
         later_prompt_tokens=later_prompt,
         later_cached_tokens=later_cached,
+        category=job.category,
     )
 
 

@@ -82,6 +82,8 @@ export type Perf = {
   errors: Record<string, number>;
   ttft_p50_ms: number | null;
   ttft_p90_ms: number | null;
+  solve_p50_ms?: number | null;
+  solve_p90_ms?: number | null;
   speed_p50_tps: number | null;
   tokens_per_char: number | null;
   prompt_tokens: number;
@@ -554,10 +556,12 @@ export type BoardRow = {
   is_reference: boolean;
   reference_tier: string | null;
   categories: Record<string, BoardCategory>;
-  // 综合分：代码 70%、工具调用 30%（长上下文不计入）；缺任何一类时 score 为 null，missing 列出缺的类别
+  // 综合分：代码 60%、工具调用 20%、竞赛题 20%（长上下文不计入）；缺任何一类时 score 为 null，missing 列出缺的类别
   composite: { score: number | null; ci: [number, number] | null; items: number; missing: string[] };
   perf: {
     ttft_p50_ms?: number | null;
+    // 做题耗时（中位）：代码题和竞赛题每次回答的总耗时
+    solve_p50_ms?: number | null;
     speed_p50_tps?: number | null;
     error_rate?: number | null;
     session_cache_rate?: number | null;

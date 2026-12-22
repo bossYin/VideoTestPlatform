@@ -36,12 +36,12 @@ def test_registered_as_own_category():
     assert ITEMS and all(i.category == "contest" for i in ITEMS)
 
 
-def test_output_budget_is_larger_than_code():
+def test_output_budget_same_as_code():
     item = ITEMS[0]
     request = get_probe("contest").build(item, FakeModel())
     assert request is not None
-    # 难题常常想 4 万 token 以上，竞赛题的上限是代码题的两倍
-    assert request.max_tokens == CONTEST_REASONING_MAX_TOKENS == 131072 > CODE_REASONING_MAX_TOKENS
+    # 2026-12-22 改回和代码题一样：在 65536 的预算里做出来才算对
+    assert request.max_tokens == CONTEST_REASONING_MAX_TOKENS == CODE_REASONING_MAX_TOKENS == 65536
     plain = get_probe("contest").build(item, FakeModel(supports_reasoning=False))
     assert plain is not None and plain.max_tokens == CONTEST_MAX_TOKENS
     assert "只返回一个 ```python 代码块" in request.messages[0].content

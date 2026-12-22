@@ -76,3 +76,25 @@ def test_session_cache_rate():
     assert stats["session_cache_rate"] == pytest.approx(0.5)
     assert stats["session_cache_jobs"] == 2
     assert summarize([call()])["session_cache_rate"] is None
+
+
+def test_solve_time_only_counts_code_and_contest():
+    def timed(latency, category, ok=True):
+        stat = call(ok=ok, latency=latency, error=None if ok else "TIMEOUT")
+        stat.category = category
+        return stat
+
+    stats = summarize(
+        [
+            timed(60_000, "code"),
+            timed(120_000, "contest"),
+            timed(180_000, "code"),
+            # 工具题、长上下文题不算做题耗时；失败的调用也不算
+            timed(5_000, "tools"),
+            timed(2_000, "long_context"),
+            timed(999_000, "contest", ok=False),
+        ]
+    )
+    assert stats["solve_p50_ms"] == 120_000
+    assert stats["solve_p90_ms"] == pytest.approx(168_000)
+    assert summarize([timed(5_000, "tools")])["solve_p50_ms"] is None

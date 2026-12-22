@@ -2,7 +2,9 @@
 
 import { api } from "./api";
 
-export type SuiteTier = { key: string; label: string; calls_per_model: number };
+// contents：每类题选了几道（items）、每题跑几次（samples，题目各自写了次数时可能有多个）、合计调用（calls）
+export type SuiteTierPart = { category: string; items: number; samples: number[]; calls: number };
+export type SuiteTier = { key: string; label: string; calls_per_model: number; contents?: SuiteTierPart[] };
 
 export type Suite = {
   id: string;

@@ -885,3 +885,45 @@ a.ref-item:hover { box-shadow: var(--shadow); transform: translateY(-1px); }
 .row-link { cursor: pointer; }
 .row-link:hover > td { background: var(--surface-2); }
 .row-link:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+
+/* SVG 画廊点图后的详情框：左图右信息，窄屏上下排 */
+.svg-detail-mask {
+  position: fixed; inset: 0; z-index: 100; background: rgba(17,17,22,.62); backdrop-filter: blur(3px);
+  display: flex; align-items: center; justify-content: center; padding: 24px;
+}
+.svg-detail {
+  background: var(--surface, #fff); border-radius: 14px; box-shadow: 0 24px 60px rgba(0,0,0,.28);
+  display: grid; grid-template-columns: minmax(0, 1fr) 340px; width: min(1180px, 100%); max-height: calc(100vh - 48px);
+  overflow: hidden;
+}
+.svg-detail-figure {
+  background: #fff; display: flex; align-items: center; justify-content: center; padding: 20px;
+  border-right: 1px solid var(--border); min-height: 0;
+}
+.svg-detail-figure img { width: 100%; max-height: calc(100vh - 88px); object-fit: contain; display: block; }
+.svg-detail-side { display: flex; flex-direction: column; gap: 16px; padding: 20px; min-height: 0; overflow: auto; }
+.svg-detail-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.svg-detail-title { font-size: 18px; font-weight: 650; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.svg-detail-channel { margin-top: 4px; font-size: 13px; word-break: break-all; }
+.svg-detail-close {
+  border: 0; background: var(--surface-2); color: var(--text-2); width: 32px; height: 32px; border-radius: 8px;
+  font-size: 20px; line-height: 1; cursor: pointer; flex: none;
+}
+.svg-detail-close:hover { background: var(--border); }
+.svg-detail-stats {
+  display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; padding: 12px; border-radius: 10px;
+  background: var(--surface-2); font-size: 12px;
+}
+.svg-detail-stat { font-size: 16px; font-weight: 600; margin-top: 2px; color: var(--text); }
+.svg-detail-prompt { border: 1px solid var(--border); border-radius: 10px; display: flex; flex-direction: column; min-height: 0; }
+.svg-detail-prompt-head {
+  display: flex; align-items: center; justify-content: space-between; padding: 8px 10px 8px 12px;
+  border-bottom: 1px solid var(--border); font-size: 13px; font-weight: 600;
+}
+.svg-detail-prompt-body { padding: 12px; font-size: 13px; line-height: 1.75; white-space: pre-wrap; color: var(--text); overflow: auto; }
+@media (max-width: 860px) {
+  .svg-detail { grid-template-columns: 1fr; overflow: auto; }
+  .svg-detail-figure { border-right: 0; border-bottom: 1px solid var(--border); }
+  .svg-detail-figure img { max-height: 55vh; }
+  .svg-detail-side { overflow: visible; }
+}

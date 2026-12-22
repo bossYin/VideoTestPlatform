@@ -378,7 +378,7 @@ function SvgGallery({ items: raw, channels }: { items: SvgGalleryItem[]; channel
         <h2 className="section-title">SVG 画廊（鹈鹕测试）</h2>
         <div className="card-desc" style={{ margin: 0 }}>
           每个通道一行，{items.map((g) => g.title).join("、")}
-          并排放在一起，直观看出模型差距；只给人看，不计入能力分。点图放大，放大后能看到这道题的提示词；图下点星打 1 到 5
+          并排放在一起，直观看出模型差距；只给人看，不计入能力分。点图或图下的文字打开详情，看大图、输出 token、耗时和完整提示词；图下点星打 1 到 5
           分，榜单下方的画廊按平均分排序
         </div>
         {error ? <div className="alert alert-error">{error}</div> : null}

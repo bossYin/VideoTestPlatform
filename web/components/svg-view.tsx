@@ -73,8 +73,18 @@ export function StarRating({ entry, onRate }: { entry: SvgEntry; onRate?: RateFn
 
 // 报告页和榜单页共用的 SVG 显示：一律用 <img> 加 data URL，图里的脚本不会执行
 
-// prompt：这道画图题的提示词，放大时显示在图下面
-export type SvgZoomTarget = { src: string; label: string; prompt?: string };
+// 点图打开的详情：label 是整句说明（通道 画的 题目），其余字段有就显示
+export type SvgZoomTarget = {
+  src: string;
+  label: string;
+  // 这道画图题的提示词
+  prompt?: string;
+  // 题目名和通道名，分开显示在详情的标题区
+  title?: string;
+  channel?: string;
+  // 这张图的输出 token、耗时、动画、评分
+  entry?: SvgEntry;
+};
 
 export function SvgImage({ alt, ...props }: React.ImgHTMLAttributes<HTMLImageElement>) {
   // eslint-disable-next-line @next/next/no-img-element -- data: URL 不需要也不能走 next/image 优化
@@ -88,12 +98,16 @@ export function SvgPicture({
   onZoom,
   aspect,
   prompt,
+  title,
+  channel,
 }: {
   entry: SvgEntry;
   label: string;
   onZoom?: (target: SvgZoomTarget) => void;
   aspect?: number;
   prompt?: string;
+  title?: string;
+  channel?: string;
 }) {
   const finished = entry.status === "succeeded" || entry.status === "failed" || entry.status === "cancelled";
   return (
@@ -112,7 +126,11 @@ export function SvgPicture({
           src={svgDataUrl(entry.svg)}
           alt={label}
           style={{ width: "100%", height: "100%", objectFit: "contain", cursor: onZoom ? "zoom-in" : undefined }}
-          onClick={onZoom ? () => onZoom({ src: svgDataUrl(entry.svg as string), label, prompt }) : undefined}
+          onClick={
+            onZoom
+              ? () => onZoom({ src: svgDataUrl(entry.svg as string), label, prompt, title, channel, entry })
+              : undefined
+          }
         />
       ) : (
         <span className="muted" style={{ padding: 16, textAlign: "center", fontSize: 13 }}>
@@ -129,60 +147,101 @@ export function SvgPicture({
   );
 }
 
-/** 点图后的全屏放大，点任意处关闭。 */
+/** 点图后的详情框：左边是大图，右边是题目、通道、输出 token、耗时和完整提示词。点遮罩、右上角 × 或按 Esc 关闭。 */
 export function SvgZoom({ target, onClose }: { target: SvgZoomTarget | null; onClose: () => void }) {
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!target) return;
+    setCopied(false);
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [target, onClose]);
   if (!target) return null;
+  const entry = target.entry;
+  const copy = () => {
+    if (!target.prompt) return;
+    navigator.clipboard?.writeText(target.prompt).then(
+      () => setCopied(true),
+      () => setCopied(false),
+    );
+  };
   return (
-    <div
-      role="dialog"
-      aria-label={target.label}
-      onClick={onClose}
-      style={{
-        position: "fixed",
-        inset: 0,
-        background: "rgba(0,0,0,.6)",
-        zIndex: 100,
-        display: "flex",
-        flexDirection: "column",
-        alignItems: "center",
-        justifyContent: "center",
-        gap: 10,
-        cursor: "zoom-out",
-      }}
-    >
-      <SvgImage
-        src={target.src}
-        alt={target.label}
-        style={{
-          background: "#fff",
-          borderRadius: 10,
-          width: target.prompt ? "min(80vw, 66vh)" : "min(80vw, 80vh)",
-          height: target.prompt ? "min(80vw, 66vh)" : "min(80vw, 80vh)",
-          objectFit: "contain",
-        }}
-      />
-      <div style={{ color: "#fff", fontWeight: 600 }}>{target.label}</div>
-      {target.prompt ? (
-        <div
-          onClick={(e) => e.stopPropagation()}
-          style={{
-            color: "#fff",
-            fontSize: 13,
-            lineHeight: 1.6,
-            whiteSpace: "pre-wrap",
-            maxWidth: "min(80vw, 760px)",
-            maxHeight: "14vh",
-            overflowY: "auto",
-            background: "rgba(0,0,0,.35)",
-            borderRadius: 8,
-            padding: "8px 12px",
-            cursor: "text",
-          }}
-        >
-          <span style={{ opacity: 0.7 }}>提示词：</span>
-          {target.prompt}
+    <div className="svg-detail-mask" onClick={onClose}>
+      <div
+        className="svg-detail"
+        role="dialog"
+        aria-modal="true"
+        aria-label={target.label}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="svg-detail-figure">
+          <SvgImage src={target.src} alt={target.label} />
         </div>
-      ) : null}
+        <div className="svg-detail-side">
+          <div className="svg-detail-head">
+            <div style={{ minWidth: 0 }}>
+              <div className="svg-detail-title">
+                {target.title || target.label}
+                {entry?.valid ? (
+                  entry.animated ? (
+                    <span className="badge badge-ok plain" title="图里有 SVG 或 CSS 动画">
+                      动画
+                    </span>
+                  ) : (
+                    <span className="badge badge-pending plain" title="题目要求动画，但这张图不会动">
+                      静态
+                    </span>
+                  )
+                ) : null}
+              </div>
+              {target.channel ? <div className="muted svg-detail-channel">{target.channel}</div> : null}
+            </div>
+            <button type="button" className="svg-detail-close" onClick={onClose} aria-label="关闭" title="关闭（Esc）">
+              ×
+            </button>
+          </div>
+          {entry ? (
+            <div className="svg-detail-stats">
+              <div>
+                <div className="muted">输出 token</div>
+                <div className="svg-detail-stat">
+                  {entry.completion_tokens != null ? entry.completion_tokens.toLocaleString() : "-"}
+                </div>
+              </div>
+              <div>
+                <div className="muted">耗时</div>
+                <div className="svg-detail-stat">
+                  {entry.latency_ms != null ? `${(entry.latency_ms / 1000).toFixed(1)} 秒` : "-"}
+                </div>
+              </div>
+              <div>
+                <div className="muted">评分</div>
+                <div className="svg-detail-stat">
+                  {entry.rating != null ? `${entry.rating.toFixed(1)}` : "-"}
+                  {entry.rating != null ? (
+                    <span className="muted" style={{ fontSize: 12, fontWeight: 400 }}>
+                      {" "}
+                      / 5 · {entry.rating_count || 0} 人
+                    </span>
+                  ) : null}
+                </div>
+              </div>
+            </div>
+          ) : null}
+          {target.prompt ? (
+            <div className="svg-detail-prompt">
+              <div className="svg-detail-prompt-head">
+                <span>提示词</span>
+                <button type="button" className="btn btn-sm" onClick={copy}>
+                  {copied ? "已复制" : "复制"}
+                </button>
+              </div>
+              <div className="svg-detail-prompt-body">{target.prompt}</div>
+            </div>
+          ) : null}
+        </div>
+      </div>
     </div>
   );
 }
@@ -241,6 +300,8 @@ export function SvgRow({
                 onZoom={onZoom}
                 aspect={aspect}
                 prompt={item.prompt}
+                title={item.title}
+                channel={label}
               />
             ) : (
               <div
@@ -257,7 +318,26 @@ export function SvgRow({
                 没画这道题
               </div>
             )}
-            <figcaption style={{ padding: "6px 10px", fontSize: 12 }} title={item.prompt || undefined}>
+            <figcaption
+              style={{ padding: "6px 10px", fontSize: 12, cursor: entry?.svg && onZoom ? "pointer" : undefined }}
+              title={entry?.svg && onZoom ? "点击查看大图和提示词" : undefined}
+              onClick={
+                entry?.svg && onZoom
+                  ? (e) => {
+                      // 点星打分不打开详情
+                      if ((e.target as HTMLElement).closest("button")) return;
+                      onZoom({
+                        src: svgDataUrl(entry.svg as string),
+                        label: `${label} 画的${item.title}`,
+                        prompt: item.prompt,
+                        title: item.title,
+                        channel: label,
+                        entry,
+                      });
+                    }
+                  : undefined
+              }
+            >
               <div style={{ fontWeight: 600, display: "flex", gap: 6, alignItems: "center" }}>
                 {item.title}
                 {entry?.valid ? (

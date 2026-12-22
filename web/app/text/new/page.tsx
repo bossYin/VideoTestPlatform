@@ -73,19 +73,26 @@ export default function NewTextBatchPage() {
     return [...seen.entries()].sort((a, b) => a[1].localeCompare(b[1]));
   }, [groups]);
 
-  // 按模型、按中转筛选后看得到的通道
-  const visible = useMemo(
-    () =>
-      groups
-        .filter((g) => !modelFilter || g.canonical_model === modelFilter)
-        .map((g) => ({
-          ...g,
-          models: g.models.filter((m) => !providerFilter || String(m.provider_id) === providerFilter),
-        }))
-        .filter((g) => g.models.length > 0),
-    [groups, modelFilter, providerFilter],
-  );
-  const visibleIds = visible.flatMap((g) => g.models.filter((m) => m.enabled).map((m) => m.id));
+  // 按模型、按中转筛选后看得到的通道，按中转分组：同一个中转的模型放在一起，组内按标准模型、再按别名排
+  const visible = useMemo(() => {
+    const byProvider = new Map<number, { id: number; name: string; models: (TargetModel & { group: TargetGroup })[] }>();
+    for (const g of groups) {
+      if (modelFilter && g.canonical_model !== modelFilter) continue;
+      for (const m of g.models) {
+        if (providerFilter && String(m.provider_id) !== providerFilter) continue;
+        const entry = byProvider.get(m.provider_id) ?? { id: m.provider_id, name: m.provider_name, models: [] };
+        entry.models.push({ ...m, group: g });
+        byProvider.set(m.provider_id, entry);
+      }
+    }
+    const list = [...byProvider.values()].sort((a, b) => a.name.localeCompare(b.name));
+    for (const p of list)
+      p.models.sort(
+        (a, b) => a.group.canonical_model.localeCompare(b.group.canonical_model) || a.alias.localeCompare(b.alias),
+      );
+    return list;
+  }, [groups, modelFilter, providerFilter]);
+  const visibleIds = visible.flatMap((p) => p.models.filter((m) => m.enabled).map((m) => m.id));
   const allVisibleSelected = visibleIds.length > 0 && visibleIds.every((id) => selected.includes(id));
 
   const referenceIds = new Set(groups.map((g) => g.reference?.provider_model_id).filter(Boolean) as number[]);
@@ -295,15 +302,13 @@ export default function NewTextBatchPage() {
                     <span className="muted">已选 {selected.length} 个通道</span>
                   </div>
                   <div className="grid grid-2">
-                    {visible.flatMap((group) => [
-                      <div className="option-group-label" key={"g" + group.canonical_model}>
-                        {group.canonical_model}
-                        {" · "}
-                        {group.reference
-                          ? `参照：${group.reference.label}（${group.reference.tier} 级），勾选它就是跑原厂基准`
-                          : "没有参照通道，和同模型其他通道交叉对比"}
+                    {visible.flatMap((provider) => [
+                      <div className="option-group-label" key={"p" + provider.id}>
+                        {provider.name} · {provider.models.length} 个模型
+                        {provider.models[0]?.protocol_label ? ` · ${provider.models[0].protocol_label}` : ""}
                       </div>,
-                      ...group.models.map((model) => {
+                      ...provider.models.map((model) => {
+                        const group = model.group;
                         const isRef = group.reference?.provider_model_id === model.id;
                         const recent = recentScore(model);
                         return (
@@ -318,13 +323,24 @@ export default function NewTextBatchPage() {
                           >
                             <div className="option-main">
                               <div className="option-title">{model.alias}</div>
-                              <div className="option-sub">
-                                {model.provider_name} · {model.protocol_label}
+                              <div
+                                className="option-sub"
+                                title={
+                                  group.reference
+                                    ? `参照：${group.reference.label}（${group.reference.tier} 级）`
+                                    : "这个模型没有参照通道，和同模型其他通道交叉对比"
+                                }
+                              >
+                                标准模型 {group.canonical_model}
                                 {model.enabled ? "" : " · 已停用"}
                                 {recent !== null ? ` · ${recent === 0 ? "今天" : `${recent} 天前`}测过` : ""}
                               </div>
                             </div>
-                            {isRef ? <span className="option-side">参照</span> : null}
+                            {isRef ? (
+                              <span className="option-side" title="勾选它就是跑原厂基准">
+                                参照{group.reference?.tier ? ` ${group.reference.tier} 级` : ""}
+                              </span>
+                            ) : null}
                           </div>
                         );
                       }),

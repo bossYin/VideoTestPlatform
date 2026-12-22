@@ -11,7 +11,6 @@ import {
   daysAgo,
   fmt,
   HistoryRow,
-  Paired,
   SCORE_CATEGORIES,
   Suite,
   DrawingChannel,
@@ -24,7 +23,7 @@ import { RatedGallery } from "./rated-gallery";
 import { useSvgRatings } from "../../components/svg-view";
 import { IconPlus, IconTrophy } from "../../components/icons";
 
-type SortKey = "overall" | "code" | "contest" | "tools" | "long_context" | "ttft" | "speed" | "cache" | "cost";
+type SortKey = "overall" | "code" | "contest" | "tools" | "long_context" | "ttft" | "solve" | "speed" | "cache" | "cost";
 
 const SORTS: { key: SortKey; label: string }[] = [
   { key: "overall", label: "综合" },
@@ -33,6 +32,7 @@ const SORTS: { key: SortKey; label: string }[] = [
   { key: "tools", label: "工具调用" },
   { key: "long_context", label: "长上下文" },
   { key: "ttft", label: "首字延迟" },
+  { key: "solve", label: "做题耗时" },
   { key: "speed", label: "速度" },
   { key: "cache", label: "缓存命中" },
   { key: "cost", label: "每题成本" },
@@ -40,6 +40,7 @@ const SORTS: { key: SortKey; label: string }[] = [
 
 function sortValue(row: BoardRow, key: SortKey): number | null {
   if (key === "ttft") return row.perf.ttft_p50_ms ?? null;
+  if (key === "solve") return row.perf.solve_p50_ms ?? null;
   if (key === "speed") return row.perf.speed_p50_tps ?? null;
   if (key === "cache") return row.perf.session_cache_rate ?? null;
   if (key === "cost") return row.perf.cost_per_item ?? null;
@@ -47,12 +48,18 @@ function sortValue(row: BoardRow, key: SortKey): number | null {
   return row.categories[key]?.score ?? null;
 }
 
+// 做题耗时：一分钟以内写秒，否则写分钟
+function duration(ms: number | null | undefined): string {
+  if (ms == null) return "-";
+  return ms < 60_000 ? `${Math.round(ms / 1000)} 秒` : `${(ms / 60_000).toFixed(1)} 分钟`;
+}
+
 function pct(rate: number | null | undefined): number | null {
   return rate == null ? null : rate * 100;
 }
 
-// 首字延迟和成本越小越好，其余越大越好
-const ASCENDING: SortKey[] = ["ttft", "cost"];
+// 首字延迟、做题耗时和成本越小越好，其余越大越好
+const ASCENDING: SortKey[] = ["ttft", "solve", "cost"];
 
 // 前三名的奖杯颜色：金、银、铜
 const TROPHY_COLORS = ["#d4a017", "#9ea3ab", "#c07a3a"];
@@ -67,25 +74,6 @@ function Rank({ n }: { n: number | null }) {
     );
   }
   return <span style={{ fontWeight: 600 }}>{n}</span>;
-}
-
-function Diff({ p }: { p: Paired | null | undefined }) {
-  if (!p) return <span className="muted">-</span>;
-  if (p.direction === "unknown" || p.diff === null) return <span className="muted">题太少</span>;
-  if (p.diff === 0 && !p.significant) return <span className="muted">无差异</span>;
-  const style: React.CSSProperties = !p.significant
-    ? { color: "var(--muted)" }
-    : p.direction === "lower"
-      ? { color: "var(--danger-text)", fontWeight: 600 }
-      : { color: "var(--success-text)", fontWeight: 600 };
-  const title = p.ci ? `平均差 ${p.diff} 分，95% 区间 ${p.ci[0]} 到 ${p.ci[1]}，共 ${p.items} 道题` : undefined;
-  return (
-    <span style={style} title={title}>
-      {p.diff > 0 ? "+" : p.diff < 0 ? "−" : ""}
-      {Math.abs(p.diff)}
-      {p.significant ? "" : "（不显著）"}
-    </span>
-  );
 }
 
 function Score({ c }: { c: { score: number | null; ci: [number, number] | null } | null | undefined }) {
@@ -442,12 +430,14 @@ export default function LeaderboardPage() {
                   <th className="num">工具调用</th>
                   <th className="num">长上下文</th>
                   <th className="num">首字延迟</th>
+                  <th className="num" title="代码题和竞赛题每次回答从发出请求到回答结束的时间（含思考），取中位数">
+                    做题耗时
+                  </th>
                   <th className="num">速度</th>
                   <th className="num" title="工具调用多轮对话里，第 2 轮起重发的输入有多少命中了缓存。只做参考，不计分">
                     缓存命中
                   </th>
                   <th className="num">每题成本</th>
-                  <th>与原厂（综合）</th>
                   <th>测评时间</th>
                   <th />
                 </tr>
@@ -514,16 +504,10 @@ export default function LeaderboardPage() {
                           ) : null}
                         </td>
                         <td className="num">{fmt(row.perf.ttft_p50_ms, 0, " ms")}</td>
+                        <td className="num">{duration(row.perf.solve_p50_ms)}</td>
                         <td className="num">{fmt(row.perf.speed_p50_tps, 1, " t/s")}</td>
                         <td className="num">{fmt(pct(row.perf.session_cache_rate), 0, "%")}</td>
                         <td className="num">{fmt(row.perf.cost_per_item, 4)}</td>
-                        <td style={{ fontSize: 13 }}>
-                          {row.is_reference ? (
-                            <span className="muted">基准本身</span>
-                          ) : (
-                            <Diff p={row.vs_reference?.overall ?? row.vs_reference?.code} />
-                          )}
-                        </td>
                         <td style={{ fontSize: 13, whiteSpace: "nowrap" }}>
                           <Link href={`/text/${row.batch_id}`}>{when(row.created_at)}</Link>
                           {row.stale ? (

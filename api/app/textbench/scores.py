@@ -236,6 +236,7 @@ def perf_json(channel: dict[str, Any]) -> dict[str, Any]:
         "ttft_p50_ms": perf.get("ttft_p50_ms"),
         "ttft_p90_ms": perf.get("ttft_p90_ms"),
         "speed_p50_tps": perf.get("speed_p50_tps"),
+        "solve_p50_ms": perf.get("solve_p50_ms"),
         "error_rate": perf.get("error_rate"),
         "session_cache_rate": perf.get("session_cache_rate"),
         "cost": cost,

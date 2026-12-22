@@ -19,6 +19,11 @@ class CallStat:
     # 多轮对话第 2 轮起的输入 token 和其中命中缓存的 token（没有按轮记录或没报缓存时为空）
     later_prompt_tokens: int | None = None
     later_cached_tokens: int | None = None
+    category: str | None = None
+
+
+# 做题耗时只看要写代码的题：工具题是多轮、长上下文和指纹题耗时取决于输入长度，混在一起没有意义
+SOLVE_CATEGORIES = ("code", "contest")
 
 
 def later_turns(usage: dict[str, Any]) -> tuple[int | None, int | None]:
@@ -53,6 +58,7 @@ def summarize(
     finished = [c for c in calls if c.ok or c.error_code]
     ok = [c for c in calls if c.ok]
     ttfts = [float(c.ttft_ms) for c in ok if c.ttft_ms is not None]
+    solves = [float(c.latency_ms) for c in ok if c.category in SOLVE_CATEGORIES and c.latency_ms]
     speeds = [
         c.completion_tokens / ((c.latency_ms - c.ttft_ms) / 1000)
         for c in ok
@@ -90,6 +96,9 @@ def summarize(
         "ttft_p50_ms": _round(percentile(ttfts, 0.5), 0),
         "ttft_p90_ms": _round(percentile(ttfts, 0.9), 0),
         "speed_p50_tps": _round(percentile(speeds, 0.5)),
+        # 做题耗时：代码题和竞赛题每次回答从发出请求到回答结束的时间（含思考），中位数
+        "solve_p50_ms": _round(percentile(solves, 0.5), 0),
+        "solve_p90_ms": _round(percentile(solves, 0.9), 0),
         "tokens_per_char": _round(visible_tokens / visible_chars, 3) if visible_chars else None,
         "prompt_tokens": prompt_total,
         "completion_tokens": completion_total,

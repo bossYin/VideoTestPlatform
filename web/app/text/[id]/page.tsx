@@ -964,6 +964,8 @@ export default function TextReportPage() {
                     <th className="num">错误率</th>
                     <th className="num">首字 P50</th>
                     <th className="num">首字 P90</th>
+                    <th className="num" title="代码题和竞赛题每次回答的总耗时（含思考）">做题耗时 P50</th>
+                    <th className="num">做题耗时 P90</th>
                     <th className="num">输出速度</th>
                     <th>用量倍率</th>
                     <th className="num">费用</th>
@@ -990,6 +992,8 @@ export default function TextReportPage() {
                       </td>
                       <td className="num">{fmt(c.perf.ttft_p50_ms, 0, " ms")}</td>
                       <td className="num">{fmt(c.perf.ttft_p90_ms, 0, " ms")}</td>
+                      <td className="num">{fmt(c.perf.solve_p50_ms == null ? null : c.perf.solve_p50_ms / 1000, 0, " 秒")}</td>
+                      <td className="num">{fmt(c.perf.solve_p90_ms == null ? null : c.perf.solve_p90_ms / 1000, 0, " 秒")}</td>
                       <td className="num">{fmt(c.perf.speed_p50_tps, 1, " tok/s")}</td>
                       <td>
                         {c.usage_check ? (

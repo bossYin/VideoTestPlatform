@@ -10,6 +10,8 @@ export type Suite = {
   description?: string;
   version?: string;
   builtin: boolean;
+  // false：不出现在榜单的题库下拉框里（试跑、校准用的题库）
+  leaderboard?: boolean;
   items?: Record<string, number>;
   tiers?: SuiteTier[];
   error?: string;
@@ -560,7 +562,7 @@ export type BoardRow = {
   composite: { score: number | null; ci: [number, number] | null; items: number; missing: string[] };
   perf: {
     ttft_p50_ms?: number | null;
-    // 做题耗时（中位）：代码题和竞赛题每次回答的总耗时
+    // 每题耗时（中位）：代码题和竞赛题每次回答的总耗时
     solve_p50_ms?: number | null;
     speed_p50_tps?: number | null;
     error_rate?: number | null;
@@ -630,4 +632,15 @@ export const REFERENCE_BADGES: Record<string, string> = { A: "原厂", B: "腾�
 export function referenceBadge(isReference: boolean, tier: string | null | undefined): string | null {
   if (!isReference || !tier) return null;
   return REFERENCE_BADGES[tier] ?? `参照 ${tier} 级`;
+}
+
+/** 会话缓存命中率（0 到 1）写成百分数，统一保留一位小数；没有数据时是「-」。 */
+export function cacheRateText(rate: number | null | undefined): string {
+  return rate == null ? "-" : `${(rate * 100).toFixed(1)}%`;
+}
+
+/** 每题耗时：一分钟以内写秒，否则写分钟（一位小数）；没有数据时是「-」。 */
+export function solveTimeText(ms: number | null | undefined): string {
+  if (ms == null) return "-";
+  return ms < 60_000 ? `${Math.round(ms / 1000)} 秒` : `${(ms / 60_000).toFixed(1)} 分钟`;
 }

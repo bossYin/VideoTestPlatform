@@ -134,3 +134,14 @@ def test_builtin_suite_listed_without_usable_private_suite(tmp_path, monkeypatch
     make_suite(tmp_path / "suites" / "broken", meta="name: 坏的\n")
     listed = {s["id"]: s for s in list_suites()}
     assert listed["default"]["builtin"] is True and "error" in listed["broken"]
+
+
+def test_leaderboard_flag(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "data_dir", str(tmp_path))
+    make_suite(tmp_path / "suites" / "main")
+    make_suite(tmp_path / "suites" / "trial", meta=META + "leaderboard: false\n")
+    listed = {s["id"]: s for s in list_suites()}
+    # 标了 leaderboard: false 的题库照样能选来跑，只是不出现在榜单的下拉框里
+    assert listed["main"]["leaderboard"] is True
+    assert listed["trial"]["leaderboard"] is False
+    assert get_suite("trial").tiers

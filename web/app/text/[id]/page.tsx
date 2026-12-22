@@ -9,10 +9,12 @@ import {
   batchStatusLabel,
   Calibration,
   Channel,
+  cacheRateText,
   CATEGORY_LABELS,
   CODE_TYPE_LABELS,
   Paired,
   SCORE_CATEGORIES,
+  solveTimeText,
   VERDICT_STYLE,
   DRAW_TIER,
   daysAgo,
@@ -316,6 +318,9 @@ function ScoreSummaryCard({ report }: { report: TextReport }) {
                   {CATEGORY_LABELS[cat]}
                 </th>
               ))}
+              <th className="num" title="代码题和竞赛题每次回答从发出请求到回答结束的时间（含思考），取中位数">
+                每题耗时
+              </th>
               <th>与原厂（综合）</th>
             </tr>
           </thead>
@@ -342,6 +347,7 @@ function ScoreSummaryCard({ report }: { report: TextReport }) {
                     </td>
                   );
                 })}
+                <td className="num">{solveTimeText(c.perf.solve_p50_ms)}</td>
                 <td style={{ fontSize: 13 }}>
                   {c.is_reference ? (
                     <span className="muted">参照本身</span>
@@ -372,7 +378,7 @@ function SvgGallery({ items: raw, channels }: { items: SvgGalleryItem[]; channel
         <h2 className="section-title">SVG 画廊（鹈鹕测试）</h2>
         <div className="card-desc" style={{ margin: 0 }}>
           每个通道一行，{items.map((g) => g.title).join("、")}
-          并排放在一起，直观看出模型差距；只给人看，不计入能力分。点图可以放大，鼠标停在题目上看原题；图下点星打 1 到 5
+          并排放在一起，直观看出模型差距；只给人看，不计入能力分。点图放大，放大后能看到这道题的提示词；图下点星打 1 到 5
           分，榜单下方的画廊按平均分排序
         </div>
         {error ? <div className="alert alert-error">{error}</div> : null}
@@ -496,6 +502,9 @@ function ToolsScoreTable({ channels }: { channels: Channel[] }) {
                   {TOOL_TYPE_LABELS[t]}
                 </th>
               ))}
+              <th className="num" title="多轮对话里，第 2 轮起重发的输入有多少命中了缓存。只做参考，不计分">
+                缓存命中
+              </th>
               <th>主要问题（次数）</th>
             </tr>
           </thead>
@@ -519,6 +528,7 @@ function ToolsScoreTable({ channels }: { channels: Channel[] }) {
                       {fmt(tools.by_type[t], 0)}
                     </td>
                   ))}
+                  <td className="num">{cacheRateText(c.perf.session_cache_rate)}</td>
                   <td className="muted" style={{ fontSize: 12 }}>
                     {issues.length ? issues.join("，") : "-"}
                   </td>
@@ -964,8 +974,8 @@ export default function TextReportPage() {
                     <th className="num">错误率</th>
                     <th className="num">首字 P50</th>
                     <th className="num">首字 P90</th>
-                    <th className="num" title="代码题和竞赛题每次回答的总耗时（含思考）">做题耗时 P50</th>
-                    <th className="num">做题耗时 P90</th>
+                    <th className="num" title="代码题和竞赛题每次回答的总耗时（含思考）">每题耗时 P50</th>
+                    <th className="num">每题耗时 P90</th>
                     <th className="num">输出速度</th>
                     <th>用量倍率</th>
                     <th className="num">费用</th>
@@ -992,8 +1002,8 @@ export default function TextReportPage() {
                       </td>
                       <td className="num">{fmt(c.perf.ttft_p50_ms, 0, " ms")}</td>
                       <td className="num">{fmt(c.perf.ttft_p90_ms, 0, " ms")}</td>
-                      <td className="num">{fmt(c.perf.solve_p50_ms == null ? null : c.perf.solve_p50_ms / 1000, 0, " 秒")}</td>
-                      <td className="num">{fmt(c.perf.solve_p90_ms == null ? null : c.perf.solve_p90_ms / 1000, 0, " 秒")}</td>
+                      <td className="num">{solveTimeText(c.perf.solve_p50_ms)}</td>
+                      <td className="num">{solveTimeText(c.perf.solve_p90_ms)}</td>
                       <td className="num">{fmt(c.perf.speed_p50_tps, 1, " tok/s")}</td>
                       <td>
                         {c.usage_check ? (

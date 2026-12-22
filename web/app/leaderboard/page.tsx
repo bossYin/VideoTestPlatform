@@ -7,11 +7,13 @@ import { api, ApiError, User } from "../../lib/api";
 import {
   Board,
   BoardRow,
+  cacheRateText,
   CATEGORY_LABELS,
   daysAgo,
   fmt,
   HistoryRow,
   SCORE_CATEGORIES,
+  solveTimeText,
   Suite,
   DrawingChannel,
   referenceBadge,
@@ -32,7 +34,7 @@ const SORTS: { key: SortKey; label: string }[] = [
   { key: "tools", label: "工具调用" },
   { key: "long_context", label: "长上下文" },
   { key: "ttft", label: "首字延迟" },
-  { key: "solve", label: "做题耗时" },
+  { key: "solve", label: "每题耗时" },
   { key: "speed", label: "速度" },
   { key: "cache", label: "缓存命中" },
   { key: "cost", label: "每题成本" },
@@ -48,17 +50,7 @@ function sortValue(row: BoardRow, key: SortKey): number | null {
   return row.categories[key]?.score ?? null;
 }
 
-// 做题耗时：一分钟以内写秒，否则写分钟
-function duration(ms: number | null | undefined): string {
-  if (ms == null) return "-";
-  return ms < 60_000 ? `${Math.round(ms / 1000)} 秒` : `${(ms / 60_000).toFixed(1)} 分钟`;
-}
-
-function pct(rate: number | null | undefined): number | null {
-  return rate == null ? null : rate * 100;
-}
-
-// 首字延迟、做题耗时和成本越小越好，其余越大越好
+// 首字延迟、每题耗时和成本越小越好，其余越大越好
 const ASCENDING: SortKey[] = ["ttft", "solve", "cost"];
 
 // 前三名的奖杯颜色：金、银、铜
@@ -139,7 +131,10 @@ export default function LeaderboardPage() {
   useEffect(() => {
     api<Suite[]>("/api/text/suites")
       .then((s) => {
-        const ok = s.filter((x) => !x.error);
+        // 榜单只列正式出榜的题库；全都标了不出榜时退回列出全部，免得下拉框是空的
+        const usable = s.filter((x) => !x.error);
+        const listed = usable.filter((x) => x.leaderboard !== false);
+        const ok = listed.length ? listed : usable;
         setSuites(ok);
         setSuiteId((cur) => cur || (ok.find((x) => x.id !== "default") ?? ok[0])?.id || "default");
       })
@@ -431,7 +426,7 @@ export default function LeaderboardPage() {
                   <th className="num">长上下文</th>
                   <th className="num">首字延迟</th>
                   <th className="num" title="代码题和竞赛题每次回答从发出请求到回答结束的时间（含思考），取中位数">
-                    做题耗时
+                    每题耗时
                   </th>
                   <th className="num">速度</th>
                   <th className="num" title="工具调用多轮对话里，第 2 轮起重发的输入有多少命中了缓存。只做参考，不计分">
@@ -504,9 +499,9 @@ export default function LeaderboardPage() {
                           ) : null}
                         </td>
                         <td className="num">{fmt(row.perf.ttft_p50_ms, 0, " ms")}</td>
-                        <td className="num">{duration(row.perf.solve_p50_ms)}</td>
+                        <td className="num">{solveTimeText(row.perf.solve_p50_ms)}</td>
                         <td className="num">{fmt(row.perf.speed_p50_tps, 1, " t/s")}</td>
-                        <td className="num">{fmt(pct(row.perf.session_cache_rate), 0, "%")}</td>
+                        <td className="num">{cacheRateText(row.perf.session_cache_rate)}</td>
                         <td className="num">{fmt(row.perf.cost_per_item, 4)}</td>
                         <td style={{ fontSize: 13, whiteSpace: "nowrap" }}>
                           <Link href={`/text/${row.batch_id}`}>{when(row.created_at)}</Link>

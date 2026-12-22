@@ -73,7 +73,8 @@ export function StarRating({ entry, onRate }: { entry: SvgEntry; onRate?: RateFn
 
 // 报告页和榜单页共用的 SVG 显示：一律用 <img> 加 data URL，图里的脚本不会执行
 
-export type SvgZoomTarget = { src: string; label: string };
+// prompt：这道画图题的提示词，放大时显示在图下面
+export type SvgZoomTarget = { src: string; label: string; prompt?: string };
 
 export function SvgImage({ alt, ...props }: React.ImgHTMLAttributes<HTMLImageElement>) {
   // eslint-disable-next-line @next/next/no-img-element -- data: URL 不需要也不能走 next/image 优化
@@ -86,11 +87,13 @@ export function SvgPicture({
   label,
   onZoom,
   aspect,
+  prompt,
 }: {
   entry: SvgEntry;
   label: string;
   onZoom?: (target: SvgZoomTarget) => void;
   aspect?: number;
+  prompt?: string;
 }) {
   const finished = entry.status === "succeeded" || entry.status === "failed" || entry.status === "cancelled";
   return (
@@ -109,7 +112,7 @@ export function SvgPicture({
           src={svgDataUrl(entry.svg)}
           alt={label}
           style={{ width: "100%", height: "100%", objectFit: "contain", cursor: onZoom ? "zoom-in" : undefined }}
-          onClick={onZoom ? () => onZoom({ src: svgDataUrl(entry.svg as string), label }) : undefined}
+          onClick={onZoom ? () => onZoom({ src: svgDataUrl(entry.svg as string), label, prompt }) : undefined}
         />
       ) : (
         <span className="muted" style={{ padding: 16, textAlign: "center", fontSize: 13 }}>
@@ -153,12 +156,33 @@ export function SvgZoom({ target, onClose }: { target: SvgZoomTarget | null; onC
         style={{
           background: "#fff",
           borderRadius: 10,
-          width: "min(80vw, 80vh)",
-          height: "min(80vw, 80vh)",
+          width: target.prompt ? "min(80vw, 66vh)" : "min(80vw, 80vh)",
+          height: target.prompt ? "min(80vw, 66vh)" : "min(80vw, 80vh)",
           objectFit: "contain",
         }}
       />
       <div style={{ color: "#fff", fontWeight: 600 }}>{target.label}</div>
+      {target.prompt ? (
+        <div
+          onClick={(e) => e.stopPropagation()}
+          style={{
+            color: "#fff",
+            fontSize: 13,
+            lineHeight: 1.6,
+            whiteSpace: "pre-wrap",
+            maxWidth: "min(80vw, 760px)",
+            maxHeight: "14vh",
+            overflowY: "auto",
+            background: "rgba(0,0,0,.35)",
+            borderRadius: 8,
+            padding: "8px 12px",
+            cursor: "text",
+          }}
+        >
+          <span style={{ opacity: 0.7 }}>提示词：</span>
+          {target.prompt}
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -211,7 +235,13 @@ export function SvgRow({
             style={{ margin: 0, border: "1px solid var(--border)", borderRadius: 10, overflow: "hidden" }}
           >
             {entry ? (
-              <SvgPicture entry={entry} label={`${label} 画的${item.title}`} onZoom={onZoom} aspect={aspect} />
+              <SvgPicture
+                entry={entry}
+                label={`${label} 画的${item.title}`}
+                onZoom={onZoom}
+                aspect={aspect}
+                prompt={item.prompt}
+              />
             ) : (
               <div
                 className="muted"

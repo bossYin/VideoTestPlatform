@@ -22,7 +22,7 @@ class CallStat:
     category: str | None = None
 
 
-# 做题耗时只看要写代码的题：工具题是多轮、长上下文和指纹题耗时取决于输入长度，混在一起没有意义
+# 每题耗时只看要写代码的题：工具题是多轮、长上下文和指纹题耗时取决于输入长度，混在一起没有意义
 SOLVE_CATEGORIES = ("code", "contest")
 
 
@@ -96,7 +96,7 @@ def summarize(
         "ttft_p50_ms": _round(percentile(ttfts, 0.5), 0),
         "ttft_p90_ms": _round(percentile(ttfts, 0.9), 0),
         "speed_p50_tps": _round(percentile(speeds, 0.5)),
-        # 做题耗时：代码题和竞赛题每次回答从发出请求到回答结束的时间（含思考），中位数
+        # 每题耗时：代码题和竞赛题每次回答从发出请求到回答结束的时间（含思考），中位数
         "solve_p50_ms": _round(percentile(solves, 0.5), 0),
         "solve_p90_ms": _round(percentile(solves, 0.9), 0),
         "tokens_per_char": _round(visible_tokens / visible_chars, 3) if visible_chars else None,

@@ -73,6 +73,8 @@ class Suite:
     builtin: bool
     tiers: dict[str, Tier]
     items: dict[str, list[ProbeItem]] = field(default_factory=dict)
+    # 是否出现在榜单的题库下拉框里；suite.yaml 写 leaderboard: false 的题库（试跑、校准用）只在新建测评里能选
+    leaderboard: bool = True
 
     def item_count(self) -> dict[str, int]:
         return {category: len(items) for category, items in self.items.items()}
@@ -266,6 +268,7 @@ def load_suite(root: Path, *, builtin: bool = False) -> Suite:
         builtin=builtin,
         tiers=_parse_tiers(meta.get("tiers")),
         items=items,
+        leaderboard=meta.get("leaderboard", True) is not False,
     )
 
 
@@ -313,6 +316,7 @@ def list_suites() -> list[dict[str, Any]]:
                 "description": suite.description,
                 "version": suite.version,
                 "builtin": suite.builtin,
+                "leaderboard": suite.leaderboard,
                 "items": suite.item_count(),
                 "tiers": [
                     {

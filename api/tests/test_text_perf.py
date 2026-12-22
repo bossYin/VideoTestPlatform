@@ -89,7 +89,7 @@ def test_solve_time_only_counts_code_and_contest():
             timed(60_000, "code"),
             timed(120_000, "contest"),
             timed(180_000, "code"),
-            # 工具题、长上下文题不算做题耗时；失败的调用也不算
+            # 工具题、长上下文题不算每题耗时；失败的调用也不算
             timed(5_000, "tools"),
             timed(2_000, "long_context"),
             timed(999_000, "contest", ok=False),

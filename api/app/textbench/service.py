@@ -20,6 +20,7 @@ from .probes import svg as svg_probe
 from .probes import tools as tools_probe
 from .probes.base import request_to_json
 from .suite import CALIBRATE_TIER, DRAW_TIER, SuiteError, get_suite
+from .timeouts import job_score
 
 TIER_ORDER = {"A": 0, "B": 1}
 
@@ -264,7 +265,7 @@ def _long_row(job: TextJob, items: dict[str, dict[str, Any]]) -> dict[str, Any]:
         "length": grade.get("length") or long_probe.length_label(data.get("length", 0)),
         "position": grade.get("position") or data.get("position") or "middle",
         "target": long_probe.request_target(job.request_json),
-        "score": job.score if ok else None,
+        "score": job_score(job),
         "prompt_tokens": (job.usage_json or {}).get("prompt_tokens") if ok else None,
         "error_code": job.error_code if job.status == "failed" else None,
     }
@@ -390,10 +391,7 @@ async def batch_report(
             rows = [j for j in channel["_rows"] if j.category == category]
             if rows:
                 channel[category] = summarize(
-                    [
-                        (j.probe_id, j.score if j.status == "succeeded" else None, j.grade_json)
-                        for j in rows
-                    ]
+                    [(j.probe_id, job_score(j), j.grade_json) for j in rows]
                 )
         long_rows = [
             j
@@ -524,7 +522,7 @@ def _calibration(jobs: list[TextJob], channels: list[dict[str, Any]]) -> dict[st
         calibrate.Sample(
             probe_id=j.probe_id,
             channel=str(j.provider_model_id),
-            score=j.score if j.status == "succeeded" else None,
+            score=job_score(j),
         )
         for j in code_jobs
     ]

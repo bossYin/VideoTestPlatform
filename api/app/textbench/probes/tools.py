@@ -742,12 +742,14 @@ def summarize(rows: list[tuple[str, float | None, dict[str, Any] | None]]) -> di
     by_item: dict[str, list[float]] = {}
     types: dict[str, str | None] = {}
     failed_checks = dict.fromkeys(CHECKS, 0)
+    timeouts = 0
     for probe_id, score, grade in rows:
         by_item.setdefault(probe_id, [])
         if score is None or grade is None:
             continue
         by_item[probe_id].append(score)
         types.setdefault(probe_id, grade.get("type"))
+        timeouts += grade.get("status") == "upstream_timeout"
         for key, ok in (grade.get("checks") or {}).items():
             if not ok and key in failed_checks:
                 failed_checks[key] += 1
@@ -773,5 +775,6 @@ def summarize(rows: list[tuple[str, float | None, dict[str, Any] | None]]) -> di
         "samples": sum(i["samples"] for i in items),
         "by_type": {k: v for k, v in by_type.items() if v is not None},
         "failed_checks": {k: v for k, v in failed_checks.items() if v},
+        "upstream_timeouts": timeouts,
         "items": items,
     }

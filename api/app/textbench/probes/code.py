@@ -246,11 +246,20 @@ class CodeProbe:
 
 # ---------------- 报告汇总 ----------------
 
-STATUS_KEYS = ("ok", "error", "timeout", "crash", "no_code", "reasoning_exhausted")
+STATUS_KEYS = (
+    "ok",
+    "error",
+    "timeout",
+    "crash",
+    "no_code",
+    "reasoning_exhausted",
+    "upstream_timeout",
+)
 
 
 def summarize(rows: list[tuple[str, float | None, dict[str, Any] | None]]) -> dict[str, Any]:
-    """一个通道的代码题汇总。rows：(题目 ID, score, grade_json)，调用失败的 score 为 None。
+    """一个通道的代码题汇总。rows：(题目 ID, score, grade_json)，调用失败的 score 为 None；
+    上游超时的 score 为 0，照常计入。
 
     得分 = 各题通过率的平均（0 到 100）。置信区间、配对比较在 T5 补上（docs/11 · 11.6）。
     """

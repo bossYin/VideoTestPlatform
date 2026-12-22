@@ -235,7 +235,7 @@ class LongContextProbe:
 def summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
     """一个通道的长上下文汇总。
 
-    rows 每项：probe_id、length（标签）、position、target（目标长度）、score（失败为 None）、
+    rows 每项：probe_id、length（标签）、position、target（目标长度）、score（失败为 None，上游超时为 0）、
     prompt_tokens、error_code。
     """
     groups: dict[str, dict[str, Any]] = {}
@@ -248,9 +248,10 @@ def summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
         if target:
             group["targets"].append(target)
         bucket = group["positions"].setdefault(row["position"], [])
-        if row.get("score") is None:
-            code = row.get("error_code") or "ERROR"
+        code = row.get("error_code") or ("ERROR" if row.get("score") is None else None)
+        if code:
             group["errors"][code] = group["errors"].get(code, 0) + 1
+        if row.get("score") is None:
             continue
         bucket.append(row["score"])
         if row.get("prompt_tokens"):

@@ -90,6 +90,16 @@ function when(iso: string | null): string {
 
 export default function LeaderboardPage() {
   const router = useRouter();
+
+  // 点榜单的一行进入那次测评的详情页；点到行里的按钮、链接或正在选中文字时不跳；按住 Ctrl / ⌘ 在新标签页打开
+  const openReport = (e: React.MouseEvent | React.KeyboardEvent, batchId: string) => {
+    const target = e.target as HTMLElement;
+    if (target.closest("a, button, input, select, textarea")) return;
+    if (window.getSelection()?.toString()) return;
+    const href = `/text/${batchId}`;
+    if (e.ctrlKey || e.metaKey) window.open(href, "_blank");
+    else router.push(href);
+  };
   const [suites, setSuites] = useState<Suite[]>([]);
   // 题库列表加载完再定：有私有正式题库时默认看它，内置 default 只用于演示
   const [suiteId, setSuiteId] = useState("");
@@ -455,7 +465,16 @@ export default function LeaderboardPage() {
                   return (
                     <Fragment key={row.score_id}>
                       {separator}
-                      <tr style={row.stale ? { opacity: 0.55 } : undefined}>
+                      <tr
+                        className="row-link"
+                        style={row.stale ? { opacity: 0.55 } : undefined}
+                        title="点击查看这次测评的详情"
+                        tabIndex={0}
+                        onClick={(e) => openReport(e, row.batch_id)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") openReport(e, row.batch_id);
+                        }}
+                      >
                         <td className="num">
                           <Rank n={sortValue(row, sort) === null ? null : index + 1} />
                         </td>
@@ -545,7 +564,12 @@ export default function LeaderboardPage() {
                                 </thead>
                                 <tbody>
                                   {history[row.score_id].map((h) => (
-                                    <tr key={h.score_id}>
+                                    <tr
+                                      key={h.score_id}
+                                      className="row-link"
+                                      title="点击查看这次测评的详情"
+                                      onClick={(e) => openReport(e, h.batch_id)}
+                                    >
                                       <td>
                                         <Link href={`/text/${h.batch_id}`}>{when(h.created_at)}</Link>
                                       </td>

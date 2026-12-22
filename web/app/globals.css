@@ -880,3 +880,8 @@ a.ref-item:hover { box-shadow: var(--shadow); transform: translateY(-1px); }
   .manual { grid-template-columns: 1fr; }
   .manual-toc { position: static; flex-direction: row; flex-wrap: wrap; }
 }
+
+/* 可点击进入详情的表格行（榜单） */
+.row-link { cursor: pointer; }
+.row-link:hover > td { background: var(--surface-2); }
+.row-link:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }

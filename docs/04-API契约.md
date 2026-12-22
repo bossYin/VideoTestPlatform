@@ -321,11 +321,11 @@ data: {}
   "score": 80.0, "items_graded": 5, "items_total": 5, "samples": 10,
   "by_type": {"bugfix": 75.0, "algo": 75.0, "modify": 100.0},
   "by_difficulty": {"medium": 100.0, "hard": 50.0},
-  "statuses": {"ok": 10, "error": 0, "timeout": 0, "crash": 0, "no_code": 0, "reasoning_exhausted": 0}, "truncated": 0,
+  "statuses": {"ok": 10, "error": 0, "timeout": 0, "crash": 0, "no_code": 0, "reasoning_exhausted": 0, "upstream_timeout": 0}, "truncated": 0,
   "items": [{"probe_id": "code/lru-cache", "type": "bugfix", "difficulty": "hard", "samples": 2, "rate": 0.5}]
 }
 ```
-`score` 是各题通过率的平均（0 到 100）；调用失败的不计入。
+`score` 是各题通过率的平均（0 到 100）；调用失败的不计入，但上游超时（`UPSTREAM_TIMEOUT`）按 0 分计入，次数在 `statuses.upstream_timeout`；工具调用题的次数在 `tools.upstream_timeouts`。
 
 有工具调用题时多一个 `tools` 字段：
 ```json
@@ -488,6 +488,7 @@ data: {}
 | `ASSET_EXPIRED` | 410 | 上游链接已过期 |
 | `UNEXPECTED_RESPONSE` | 502 | 代码生成平台返回的不是预期格式（如网关网页） |
 | `TIMEOUT` / `NETWORK` | — | 代码生成调用超时或网络错误，记在 `text_jobs.error_code`，自动重试 |
+| `UPSTREAM_TIMEOUT` | — | 代码生成调用跑到中转的时长上限（约 15 分钟）才被断开；不重试，按 0 分计入 |
 | `SUITE_CHANGED` | — | 建批次后题库被修改，未执行的任务失败 |
 | `INTERNAL` | 500 | 未预期错误 |
 

@@ -7,13 +7,16 @@ import { api, ApiError } from "../../../lib/api";
 import {
   CALIBRATE_TIER,
   DRAW_TIER,
+  PICK_TIER,
   CATEGORY_LABELS,
   daysAgo,
+  ProbeInfo,
   STALE_DAYS,
   Suite,
   TargetGroup,
   TargetModel,
 } from "../../../lib/text";
+import { ProbePicker } from "./probe-picker";
 import { IconArrowLeft, IconSettings } from "../../../components/icons";
 
 export default function NewTextBatchPage() {
@@ -29,6 +32,8 @@ export default function NewTextBatchPage() {
   const [submitting, setSubmitting] = useState(false);
   const [modelFilter, setModelFilter] = useState("");
   const [providerFilter, setProviderFilter] = useState("");
+  const [probes, setProbes] = useState<ProbeInfo[]>([]);
+  const [picked, setPicked] = useState<string[]>([]);
 
   useEffect(() => {
     Promise.all([api<Suite[]>("/api/text/suites"), api<TargetGroup[]>("/api/text/targets")])
@@ -59,10 +64,28 @@ export default function NewTextBatchPage() {
     return [...list.filter((t) => t.key === "full"), ...list.filter((t) => t.key !== "full")];
   }, [suite]);
   const tierInfo = tiers.find((t) => t.key === tier);
+  const picking = tier === PICK_TIER;
+  const pickedCalls = probes.filter((p) => picked.includes(p.probe_id)).reduce((n, p) => n + p.samples, 0);
+
+  // 换题库后题目不一样，选过的作废
+  useEffect(() => {
+    setPicked([]);
+    setProbes([]);
+  }, [suiteId]);
+  useEffect(() => {
+    if (!picking || !suiteId) return;
+    let live = true;
+    api<ProbeInfo[]>(`/api/text/suites/${encodeURIComponent(suiteId)}/probes`)
+      .then((list) => live && setProbes(list))
+      .catch((err) => live && setError(err instanceof ApiError ? err.message : "题目加载失败"));
+    return () => {
+      live = false;
+    };
+  }, [picking, suiteId]);
 
   // 换了题库、当前档位在新题库里没有时，回到完整档（没有就第一个）
   useEffect(() => {
-    if (tiers.length && !tiers.some((t) => t.key === tier)) setTier(tiers[0].key);
+    if (tier !== PICK_TIER && tiers.length && !tiers.some((t) => t.key === tier)) setTier(tiers[0].key);
   }, [tiers, tier]);
 
   const calibrating = tier === CALIBRATE_TIER;
@@ -132,6 +155,7 @@ export default function NewTextBatchPage() {
           model_ids: selected,
           suite_id: suiteId,
           tier,
+          probe_ids: picking ? picked : [],
         }),
       });
       router.push("/text/" + data.batch_id);
@@ -209,6 +233,9 @@ export default function NewTextBatchPage() {
                         {t.label}
                       </span>
                     ))}
+                    <span className={"chip" + (picking ? " active" : "")} onClick={() => setTier(PICK_TIER)}>
+                      挑题测
+                    </span>
                   </div>
                   <div className="hint">
                     {tierInfo?.contents?.length ? (
@@ -224,7 +251,9 @@ export default function NewTextBatchPage() {
                         ；每个通道共 {tierInfo.calls_per_model} 次调用
                       </div>
                     ) : null}
-                    {calibrating
+                    {picking
+                      ? "挑题测：只跑下面勾选的题，在报告里看结果，不进榜单"
+                      : calibrating
                       ? "校准：只跑代码题，每题 1 次，不分参照。选 3 到 5 个强弱不同的通道，用来按区分度筛题"
                       : tier === DRAW_TIER
                         ? "绘图：只画 SVG，几分钟出图；不算能力分，画的图进榜单的画廊"
@@ -248,6 +277,8 @@ export default function NewTextBatchPage() {
                 </div>
               </div>
             </div>
+
+            {picking ? <ProbePicker probes={probes} picked={picked} onChange={setPicked} /> : null}
 
             <div className="card">
               <h2 className="section-title">要测的通道</h2>
@@ -356,13 +387,14 @@ export default function NewTextBatchPage() {
               <h2 className="section-title">预估</h2>
               <div className="muted">通道</div>
               <div className="stat-value">{selected.length}</div>
-              {!calibrating && tier !== DRAW_TIER && selectedRefs ? (
+              {!calibrating && !picking && tier !== DRAW_TIER && selectedRefs ? (
                 <div className="muted" style={{ marginTop: 4 }}>
                   其中 {selectedRefs} 个参照通道，跑完成为原厂基准
                 </div>
               ) : null}
               <div className="muted" style={{ marginTop: 12 }}>
-                每个通道约 {tierInfo?.calls_per_model ?? "-"} 次调用
+                {picking ? `已选 ${picked.length} 道题，` : ""}每个通道约{" "}
+                {picking ? pickedCalls : (tierInfo?.calls_per_model ?? "-")} 次调用
               </div>
               <div className="hint">不支持思考的模型会跳过思考题，实际调用会略少；精确费用在建批次后显示。</div>
               {recentSelected.length ? (
@@ -374,7 +406,7 @@ export default function NewTextBatchPage() {
               <button
                 className="btn btn-primary"
                 style={{ width: "100%", marginTop: 16 }}
-                disabled={selected.length === 0 || !suite || submitting}
+                disabled={selected.length === 0 || !suite || submitting || (picking && picked.length === 0)}
                 onClick={submit}
               >
                 {submitting ? "创建中…" : "开始测评"}

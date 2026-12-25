@@ -21,6 +21,7 @@ import {
   weightsText,
 } from "../../lib/text";
 import { OriginalsCard } from "./originals";
+import { TimelineView } from "./timeline";
 import { RatedGallery } from "./rated-gallery";
 import { useSvgRatings } from "../../components/svg-view";
 import { IconPlus, IconTrophy } from "../../components/icons";
@@ -120,6 +121,9 @@ export default function LeaderboardPage() {
   const [isAdmin, setIsAdmin] = useState(false);
   // 删除记录后加一，重新拉榜单和画廊
   const [refresh, setRefresh] = useState(0);
+  const [view, setView] = useState<"board" | "timeline" | "compare">("board");
+  // 从榜单某一行点「趋势」时先看这个模型
+  const [trendModel, setTrendModel] = useState("");
 
   const handle = useCallback(
     (err: unknown) => {
@@ -284,8 +288,44 @@ export default function LeaderboardPage() {
         </Link>
       </div>
 
+      <div className="tabs" role="tablist" style={{ marginBottom: 16 }}>
+        {(
+          [
+            ["board", "榜单"],
+            ["timeline", "历史趋势"],
+            ["compare", "模型对比"],
+          ] as const
+        ).map(([key, text]) => (
+          <button
+            key={key}
+            type="button"
+            role="tab"
+            aria-selected={view === key}
+            className={"tab" + (view === key ? " active" : "")}
+            onClick={() => setView(key)}
+          >
+            {text}
+          </button>
+        ))}
+      </div>
+
       {error ? <div className="alert alert-error">{error}</div> : null}
 
+      {view !== "board" ? (
+        <TimelineView
+          key={view}
+          suites={suites}
+          suiteId={suiteId}
+          onSuite={(id) => {
+            setSuiteId(id);
+            setVersion("");
+            setTrendModel("");
+          }}
+          compare={view === "compare"}
+          model={trendModel}
+        />
+      ) : (
+        <>
       <div className="card" style={{ marginBottom: 16 }}>
         <div className="form-grid" style={{ gridTemplateColumns: "repeat(3, minmax(0, 1fr))" }}>
           <div className="field" style={{ marginBottom: 0 }}>
@@ -532,6 +572,18 @@ export default function LeaderboardPage() {
                         </td>
                         <td>
                           <div style={{ display: "flex", gap: 6 }}>
+                            {tier === "full" ? (
+                              <button
+                                type="button"
+                                className="btn btn-sm"
+                                onClick={() => {
+                                  setTrendModel(row.canonical_model);
+                                  setView("timeline");
+                                }}
+                              >
+                                趋势
+                              </button>
+                            ) : null}
                             {row.runs > 1 ? (
                               <button type="button" className="btn btn-sm" onClick={() => toggleHistory(row)}>
                                 历史 {row.runs} 次
@@ -606,6 +658,8 @@ export default function LeaderboardPage() {
         </div>
       ) : null}
       <RatedGallery drawings={drawings} onRate={rate} onRemove={isAdmin ? removeDrawings : undefined} />
+        </>
+      )}
     </div>
   );
 }

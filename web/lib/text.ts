@@ -19,6 +19,18 @@ export type Suite = {
   error?: string;
 };
 
+/** 挑题测用的题目，不含题面和答案。 */
+export type ProbeInfo = {
+  probe_id: string;
+  category: string;
+  title: string;
+  type: string | null;
+  difficulty: string | null;
+  samples: number;
+  quick: boolean;
+  full: boolean;
+};
+
 export type TargetModel = {
   id: number;
   alias: string;
@@ -38,9 +50,14 @@ export type TargetModel = {
 // 成绩超过这么多天视为过时（和后端 leaderboard.STALE_DAYS 一致）
 export const STALE_DAYS = 30;
 
+/** 接口给的时间；没写时区的按 UTC。 */
+export function parseTime(iso: string): number {
+  return Date.parse(iso.endsWith("Z") || /[+-]\d\d:\d\d$/.test(iso) ? iso : iso + "Z");
+}
+
 export function daysAgo(iso: string | null | undefined): number | null {
   if (!iso) return null;
-  const t = Date.parse(iso.endsWith("Z") || /[+-]\d\d:\d\d$/.test(iso) ? iso : iso + "Z");
+  const t = parseTime(iso);
   return Number.isNaN(t) ? null : Math.floor((Date.now() - t) / 86400000);
 }
 
@@ -464,12 +481,15 @@ export const VERDICT_LABELS: Record<string, { label: string; badge: string; note
 export const CALIBRATE_TIER = "calibrate";
 // 只画 SVG 的档位：不算能力分，不进榜单排名，画的图进榜单的画廊
 export const DRAW_TIER = "draw";
+// 手动挑题，和后端 suite.PICK_TIER 一致
+export const PICK_TIER = "picked";
 
 export function tierLabel(tier: string | null): string {
   if (tier === "full") return "完整档";
   if (tier === "quick") return "快速档";
   if (tier === CALIBRATE_TIER) return "校准";
   if (tier === DRAW_TIER) return "绘图";
+  if (tier === PICK_TIER) return "挑题";
   return tier || "-";
 }
 

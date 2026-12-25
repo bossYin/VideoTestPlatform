@@ -1,19 +1,7 @@
 # 长上下文示例题（docs/11 · 11.5 第 4 类）。格式说明见 app/textbench/probes/long_context.py。
-# 按长度从短到长排列；type 和 position 相同，档位按 type 轮流抽题，快速档取前两个长度的三个位置。
-# 超过模型配置的上下文长度的档位自动跳过；max 测到配置上下文长度的 80%，最多 cap 个 token。
+# 每道题一次考四条：开头、中间、结尾各一条，另一条中途改过。按长度从短到长排，快速档只取第一道。
+# 超过模型上下文长度的自动跳过（没填上下文长度按 272K 算）；max 测到上下文长度的 80%，最多 cap 个 token。
 items:
-  - {id: 8k-start, length: 8000, position: start, type: start}
-  - {id: 8k-middle, length: 8000, position: middle, type: middle}
-  - {id: 8k-end, length: 8000, position: end, type: end}
-  - {id: 32k-start, length: 32000, position: start, type: start}
-  - {id: 32k-middle, length: 32000, position: middle, type: middle}
-  - {id: 32k-end, length: 32000, position: end, type: end}
-  - {id: 64k-start, length: 64000, position: start, type: start}
-  - {id: 64k-middle, length: 64000, position: middle, type: middle}
-  - {id: 64k-end, length: 64000, position: end, type: end}
-  - {id: 128k-start, length: 128000, position: start, type: start}
-  - {id: 128k-middle, length: 128000, position: middle, type: middle}
-  - {id: 128k-end, length: 128000, position: end, type: end}
-  - {id: max-start, length: max, position: start, type: start, cap: 200000}
-  - {id: max-middle, length: max, position: middle, type: middle, cap: 200000}
-  - {id: max-end, length: max, position: end, type: end, cap: 200000}
+  - {id: 32k, length: 32000, position: all, type: all}
+  - {id: 128k, length: 128000, position: all, type: all}
+  - {id: max, length: max, position: all, type: all, cap: 200000}

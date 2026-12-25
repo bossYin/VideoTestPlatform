@@ -19,6 +19,7 @@ from app.textbench.probes.long_context import (
     codes_for,
     detect_truncation,
     haystack,
+    needles_for,
     summarize,
     target_tokens,
     validate_item,
@@ -49,9 +50,10 @@ def item(length, position="middle", **extra) -> ProbeItem:
 def test_target_tokens_respects_window():
     assert target_tokens(item(8000), model(None)) == 8000
     assert target_tokens(item(32000), model(None)) == 32000
-    # 没配置上下文长度时只测到 32k，max 跳过
-    assert target_tokens(item(64000), model(None)) is None
-    assert target_tokens(item("max"), model(None)) is None
+    # 没配置上下文长度时按 272K 算
+    assert target_tokens(item(128000), model(None)) == 128000
+    assert target_tokens(item(250000), model(None)) is None
+    assert target_tokens(item("max"), model(None)) == 200000
     # 超过配置上下文长度 90% 的固定档位跳过
     assert target_tokens(item(128000), model(128000)) is None
     assert target_tokens(item(64000), model(128000)) == 64000
@@ -115,8 +117,82 @@ def test_grade():
     assert grade["length"] == "8k" and grade["position"] == "start"
 
 
+def test_many_needles_haystack():
+    entry = item(8000, "all")
+    needles = needles_for(entry.probe_id)
+    codes = [c for n in needles for c in (n.code, n.old, n.decoy) if c]
+    assert len(codes) == len(set(codes)) == 9
+    text = PROBE.prepare(entry, PROBE.build(entry, model(None))).messages[0].content
+    assert all(text.count(c) == 1 for c in codes)
+    where = {n.key: text.index(n.code) / len(text) for n in needles}
+    assert where["start"] < 0.1 < 0.4 < where["middle"] < 0.6 and where["end"] > 0.9
+    changed = needles[3]
+    assert text.index(changed.old) < text.index(changed.code)
+    assert "north, harbor, west, east" in text
+
+
+def test_grade_many_needles():
+    entry = item(8000, "all")
+    north, harbor, west, east = needles_for(entry.probe_id)
+    lines = [f"{n.name}: {n.code}" for n in (north, harbor, west, east)]
+    assert PROBE.grade(entry, result("\n".join(lines)))[0] == 1.0
+    # 只给码不写仓库名时按提问顺序对应；说了两遍以最后一遍为准
+    bare = " ".join(n.code.lower().replace("-", "–") for n in (north, harbor, west, east))
+    assert PROBE.grade(entry, result(bare))[0] == 1.0
+    again = "\n".join([f"north: {north.decoy}", *lines])
+    assert PROBE.grade(entry, result(again))[0] == 1.0
+    wrong = [
+        f"north: {north.decoy}",
+        f"harbor: {harbor.code} or {west.code}",
+        f"west: {west.code}",
+        f"east: {east.old}",
+    ]
+    score, grade = PROBE.grade(entry, result("\n".join(wrong)))
+    assert score == 0.25
+    assert grade["checks"] == {"start": False, "middle": False, "end": True, "updated": False}
+    reasons = " ".join(grade["problems"])
+    for text in ("别的仓库", "不止一个", "旧码"):
+        assert text in reasons
+    assert "没有给出答案" in PROBE.grade(entry, result("不知道"))[1]["problems"][0]
+
+
+def test_summarize_many_needles():
+    def row(length, target, score, checks, **extra):
+        return {
+            "probe_id": f"long_context/{length}",
+            "length": length,
+            "position": "all",
+            "target": target,
+            "score": score,
+            "checks": checks,
+            "prompt_tokens": target,
+            **extra,
+        }
+
+    good = dict.fromkeys(("start", "middle", "end"), True)
+    out = summarize(
+        [
+            row("32k", 32000, 0.75, {**good, "updated": False}),
+            row("128k", 128000, 0.5, {"start": True, "middle": False, "end": True}),
+            row("max", 200000, None, None, error_code="PROVIDER_ERROR"),
+        ]
+    )
+    first, second, last = out["lengths"]
+    assert first["positions"] == {"start": 1.0, "middle": 1.0, "end": 1.0, "updated": 0.0}
+    # 答成旧码不影响有效长度，中间没找到才影响
+    assert out["effective"] == {"length": "32k", "tokens": 32000}
+    assert second["rate"] == 0.5
+    assert last["errors"] == {"PROVIDER_ERROR": 1}
+    assert out["score"] == 62.5
+    assert [(i["probe_id"], i["samples"], i["rate"]) for i in out["items"]] == [
+        ("long_context/128k", 1, 0.5),
+        ("long_context/32k", 1, 0.75),
+    ]
+
+
 def test_validate_item():
     validate_item(item(8000))
+    validate_item(item(8000, "all"))
     validate_item(item("max", cap=100000))
     with pytest.raises(ValueError, match="length"):
         validate_item(item(500))
@@ -190,11 +266,9 @@ def test_detect_truncation_needs_two_lengths():
 def test_default_suite_tiers():
     suite = get_suite("default")
     quick = [i.probe_id for i, _ in suite.select("quick") if i.category == "long_context"]
-    assert quick == [
-        f"long_context/{n}-{p}" for n in ("8k", "32k") for p in ("start", "middle", "end")
-    ]
+    assert quick == ["long_context/32k"]
     full = [i for i, _ in suite.select("full") if i.category == "long_context"]
-    assert len(full) == 15
+    assert [i.data["position"] for i in full] == ["all"] * 3
 
 
 # ---------------- 端到端：会截断输入的中转 ----------------

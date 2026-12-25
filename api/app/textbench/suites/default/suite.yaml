@@ -9,7 +9,7 @@ tiers:
       fingerprint: {count: all, samples: 1}
       code: {count: 5, samples: 2}
       tools: {count: 6, samples: 2}
-      long_context: {count: 6, samples: 1}
+      long_context: {count: 1, samples: 1}
       svg: {count: 1, samples: 1}
   full:
     label: 完整

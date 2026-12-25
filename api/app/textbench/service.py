@@ -266,6 +266,7 @@ def _long_row(job: TextJob, items: dict[str, dict[str, Any]]) -> dict[str, Any]:
         "position": grade.get("position") or data.get("position") or "middle",
         "target": long_probe.request_target(job.request_json),
         "score": job_score(job),
+        "checks": grade.get("checks"),
         "prompt_tokens": (job.usage_json or {}).get("prompt_tokens") if ok else None,
         "error_code": job.error_code if job.status == "failed" else None,
     }

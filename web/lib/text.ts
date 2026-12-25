@@ -412,6 +412,7 @@ export const POSITION_LABELS: Record<string, string> = {
   start: "开头",
   middle: "中间",
   end: "结尾",
+  updated: "中途改过的",
 };
 
 export function lengthLabel(length: string): string {

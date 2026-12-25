@@ -560,8 +560,8 @@ function LongContextTable({ channels }: { channels: Channel[] }) {
       <div style={{ padding: "18px 20px 6px" }}>
         <h2 className="section-title">长上下文</h2>
         <div className="card-desc" style={{ margin: 0 }}>
-          在长文本的开头 / 中间 / 结尾埋一条信息让模型找出来，格子里依次是三个位置的找到率。有效长度 =
-          每个位置都能找到的最大档位；上游报告的输入 token 在长档位明显变少时，判为输入被截断
+          在长文本的开头 / 中间 / 结尾各埋一条信息让模型找出来，新题另有一条中途改过的（第四个数，要答改过后的）。
+          格子里依次是各处的找到率，鼠标放上去看是哪一处。有效长度 = 开头、中间、结尾都能找到的最大档位；上游报告的输入 token 在长档位明显变少时，判为输入被截断
         </div>
       </div>
       <div className="table-wrap">

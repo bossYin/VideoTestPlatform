@@ -391,7 +391,7 @@ export default function ProvidersPanel({ onChanged }: { onChanged?: () => void }
             )}
             {isText ? null : (
             <div className="field full">
-              <label>给投放同事的提示（可选）</label>
+              <label>给使用者的提示（可选）</label>
               <input
                 type="text"
                 value={form.notice}

@@ -1,6 +1,6 @@
 """OpenAI Responses 协议（POST /v1/responses）。
 
-公司自有中转 MR 以及越来越多的网关用这个格式。与 Chat Completions 的主要差别：
+越来越多的网关用这个格式。与 Chat Completions 的主要差别：
 输入是 input 条目数组，系统提示放在 instructions；工具调用和工具结果是独立的条目
 （function_call / function_call_output）；流式事件按类型区分（response.output_text.delta 等）。
 """

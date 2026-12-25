@@ -229,7 +229,7 @@ class TextAdapter(ABC):
             and req.max_tokens
             and (result.usage.completion_tokens or 0) >= req.max_tokens
         ):
-            # 有的中转输出到上限时不给结束原因（open-design 的 deepseek / glm 实测如此）：
+            # 有的中转输出到上限时不给结束原因：
             # 输出 token 数到了上限，就按截断算，免得「思考用完上限」和截断统计漏掉
             result.finish_reason = "length"
         return result

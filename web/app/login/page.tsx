@@ -65,7 +65,7 @@ export default function LoginPage() {
             </div>
           </div>
         </div>
-        <div className="login-foot">内部工具 · 仅限授权成员使用</div>
+        <div className="login-foot">仅限授权成员使用</div>
       </section>
 
       <section className="login-pane">

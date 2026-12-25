@@ -7,7 +7,7 @@
 - 审计钩子禁止联网、写文件、读平台目录以外的文件、加载 C 库；
 - Linux / macOS 上再用 setrlimit 限制内存、CPU 时间，并禁止写文件。
 
-这是尽力而为的隔离，适合本地开发和 CI；生产环境应使用 Docker 沙箱。
+这是尽力而为的隔离，只在可信的机器上开启。
 """
 
 from __future__ import annotations

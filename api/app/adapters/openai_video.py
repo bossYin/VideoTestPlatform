@@ -1,6 +1,6 @@
-"""OpenAI 视频格式适配器（POST /v1/videos），用于 TeamoRouter 等中转。
+"""OpenAI 视频格式适配器（POST /v1/videos），用于采用这种格式的中转。
 
-接口（据 TeamoRouter 接入指南，2026-12-14 核验）：
+接口：
   POST {base}{path}                创建任务，返回 id
   GET  {base}{path}/{id}           查询，status = queued / in_progress / completed / failed
   GET  {base}{path}/{id}/content   下载成片（需鉴权，可能 302 到存储，跨域跳转不带鉴权头）

@@ -20,7 +20,9 @@ class RefIn(BaseModel):
 class BatchCreate(BaseModel):
     name: str = Field(min_length=1, max_length=128)
     targets: list[TargetIn] = Field(min_length=1, max_length=20)
-    prompt: str = Field(min_length=1, max_length=2000)
+    # 直接写一条提示词，或者从提示词库挑几条（素材跟着提示词走），二选一
+    prompt: str = Field(default="", max_length=2000)
+    prompt_ids: list[int] = Field(default_factory=list, max_length=50)
     ratio: str = Field(min_length=1, max_length=16)
     duration: int = Field(ge=1, le=30)
     resolution: str | None = Field(default=None, max_length=16)

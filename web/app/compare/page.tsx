@@ -241,6 +241,7 @@ function CompareInner() {
               >
                 {idx >= 0 ? <span className="pick-idx">{idx + 1}</span> : null}
                 {job.provider} · {job.model}
+                {job.question ? " · " + job.question : ""}
               </span>
             );
           })}
@@ -270,6 +271,7 @@ function CompareInner() {
                   <span className="compare-label">
                     <b>{index + 1}</b>
                     {job.provider} · {job.model}
+                {job.question ? " · " + job.question : ""}
                   </span>
                   <video
                     ref={(element) => {
@@ -378,6 +380,7 @@ function CompareInner() {
                         {index + 1}
                       </span>
                       {job.provider} · {job.model}
+                {job.question ? " · " + job.question : ""}
                     </span>
                     {job.score != null ? (
                       <span className="score-big">

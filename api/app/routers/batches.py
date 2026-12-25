@@ -24,6 +24,7 @@ from ..models.orm import (
 from ..schemas.batches import BatchCreate
 from ..services.batch_service import create_batch
 from ..services.export import build_batch_xlsx
+from ..services.references import refs_out
 
 router = APIRouter()
 
@@ -44,18 +45,6 @@ def _iso(value: datetime) -> str:
     if value.tzinfo is None:
         value = value.replace(tzinfo=UTC)
     return value.astimezone(UTC).isoformat()
-
-
-def _ref_out(ref: dict) -> dict:
-    """jobs.refs_json 里的一项 → 前端可直接展示的素材信息。"""
-    url = f"/api/references/{ref['ref_id']}/file" if ref.get("ref_id") else ref.get("url")
-    return {
-        "key": ref.get("ref_id") or ref.get("url") or "",
-        "kind": ref.get("kind"),
-        "role": ref.get("role"),
-        "name": ref.get("name"),
-        "url": url,
-    }
 
 
 def _checks_out(inspection: Inspection | None) -> list[dict]:
@@ -214,6 +203,10 @@ async def get_batch(
     )
     inspections_by_job = {row.job_id: row for row in inspection_rows}
 
+    # 从提示词库挑了几条测时，每条的标题按提示词和素材对应回任务
+    questions = (batch.stats_json or {}).get("questions") or []
+    titles = {q["hash"]: q["title"] for q in questions}
+
     jobs = [
         {
             "id": job.id,
@@ -225,7 +218,8 @@ async def get_batch(
             "resolution": job.resolution,
             "seed": job.seed,
             "has_refs": bool(job.refs_json),
-            "refs": [_ref_out(r) for r in (job.refs_json or [])],
+            "refs": refs_out(job.refs_json),
+            "question": titles.get(job.prompt_hash),
             "checks": _checks_out(inspections_by_job.get(job.id)),
             "cost": job.cost,
             "billing": price_unit,
@@ -258,8 +252,12 @@ async def get_batch(
 
     creator = await session.get(User, batch.created_by)
     return {
-        "prompt": rows[0][0].prompt if rows else "",
-        "refs": list(batch_refs.values()),
+        "prompt": rows[0][0].prompt if rows and not questions else "",
+        "questions": [
+            {"title": q["title"], "prompt": q["prompt"], "refs": refs_out(q.get("refs"))}
+            for q in questions
+        ],
+        "refs": [] if questions else list(batch_refs.values()),
         "batch": _batch_out(batch, creator.username if creator else None),
         "summary": summary,
         "jobs": jobs,

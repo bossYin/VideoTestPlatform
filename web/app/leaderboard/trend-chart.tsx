@@ -33,11 +33,11 @@ function ticks(max: number): number[] {
   return Array.from({ length: Math.floor(max / step + 1e-9) + 1 }, (_, i) => i * step);
 }
 
-function dateText(t: number, span: number): string {
+function dateText(t: number, step: number): string {
   const d = new Date(t);
   const two = (n: number) => String(n).padStart(2, "0");
   const day = `${two(d.getMonth() + 1)}-${two(d.getDate())}`;
-  return span < 3 * 86400000 ? `${day} ${two(d.getHours())}:${two(d.getMinutes())}` : day;
+  return step < 86400000 ? `${day} ${two(d.getHours())}:${two(d.getMinutes())}` : day;
 }
 
 /** 折线图：横轴是测评时间。改题处画竖线，前后的分数不连线；竖杠是误差范围。 */
@@ -69,8 +69,8 @@ export function TrendChart({
     return () => observer.disconnect();
   }, []);
 
-  const all = series.flatMap((s) => s.points);
-  if (!all.length) return null;
+  const all = series.flatMap((s) => s.points).filter((p) => p.value !== null);
+  if (!all.length) return <div className="empty">这些成绩里没有这一项的数据</div>;
   const first = Math.min(...all.map((p) => p.t));
   const shownMarks = marks.filter((m) => m.t > first);
   const last = Math.max(...all.map((p) => p.t), ...shownMarks.map((m) => m.t));
@@ -107,7 +107,7 @@ export function TrendChart({
         ))}
         {times.slice(0, -1).map((t) => (
           <text key={t} x={x(t)} y={H - 10} fontSize={12} fill="var(--muted)">
-            {dateText(t, to - from)}
+            {dateText(t, (to - from) / count)}
           </text>
         ))}
         {shownMarks.map((m, i) => (

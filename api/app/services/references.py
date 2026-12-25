@@ -126,6 +126,23 @@ async def normalize_refs(session: AsyncSession, refs: list[dict[str, Any]]) -> l
     return out
 
 
+def ref_out(ref: dict[str, Any]) -> dict[str, Any]:
+    """refs_json 里的一项 → 前端可直接展示、也能原样再提交的素材信息。"""
+    url = f"/api/references/{ref['ref_id']}/file" if ref.get("ref_id") else ref.get("url")
+    return {
+        "key": ref.get("ref_id") or ref.get("url") or "",
+        "kind": ref.get("kind"),
+        "role": ref.get("role"),
+        "name": ref.get("name"),
+        "ref_id": ref.get("ref_id"),
+        "url": url,
+    }
+
+
+def refs_out(refs: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
+    return [ref_out(r) for r in refs or []]
+
+
 def has_uploaded_video(refs: list[dict[str, Any]]) -> bool:
     return any(r["kind"] == "video" and r.get("ref_id") for r in refs)
 

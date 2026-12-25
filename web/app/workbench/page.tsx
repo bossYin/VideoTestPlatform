@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import PromptLibrary from "../../components/prompt-library";
+import PromptLibrary, { specText } from "../../components/prompt-library";
 import {
   api,
   ApiError,
@@ -10,9 +10,11 @@ import {
   INPUT_MODE_LABELS,
   ModelInfo,
   modeIssue,
+  PromptItem,
   Provider,
   REF_ROLE_LABELS,
   RefFile,
+  refPayload,
   BILLING_LABELS,
   upload,
 } from "../../lib/api";
@@ -52,6 +54,8 @@ export default function WorkbenchPage() {
     open: false,
     saveText: null,
   });
+  // 从提示词库勾选的几条；有内容时不用上面手写的提示词，素材跟着各条走
+  const [batch, setBatch] = useState<PromptItem[]>([]);
   const [ratio, setRatio] = useState("16:9");
   const [duration, setDuration] = useState(5);
   const [resolution, setResolution] = useState("720p");
@@ -96,8 +100,31 @@ export default function WorkbenchPage() {
 
   const allModels = useMemo(() => Object.values(models).flat(), [models]);
 
-  const needImage = refs.some((item) => item.kind === "image");
-  const needVideo = refs.some((item) => item.kind === "video");
+  const usedRefs = batch.length ? batch.flatMap((item) => item.refs) : refs;
+  const needImage = usedRefs.some((item) => item.kind === "image");
+  const needVideo = usedRefs.some((item) => item.kind === "video");
+
+  function applyPrompt(item: PromptItem) {
+    const same = prompt === item.body && refs.length === 0;
+    if ((prompt.trim() || refs.length) && !same && !window.confirm("用这条提示词替换当前的提示词和素材？")) return;
+    setBatch([]);
+    setPrompt(item.body);
+    setRefs(
+      item.refs.map((ref) => ({
+        key: ref.key + ref.role,
+        kind: ref.kind === "video" ? "video" : "image",
+        role: ref.role,
+        name: ref.name || "素材",
+        ref_id: ref.ref_id || undefined,
+        url: ref.ref_id ? undefined : ref.url || undefined,
+        preview: ref.url || "",
+      }))
+    );
+    // 选中的模型不支持时，下面会自动换成支持的
+    if (item.ratio) setRatio(item.ratio);
+    if (item.duration) setDuration(item.duration);
+    if (item.resolution) setResolution(item.resolution);
+  }
 
   function unsupportedReason(provider: Provider): string {
     if (needImage && !provider.supports_image_ref) return "不支持参考图";
@@ -211,7 +238,7 @@ export default function WorkbenchPage() {
     if (!resolutionOptions.includes(resolution)) setResolution(resolutionOptions[0]);
   }, [resolutionOptions, resolution]);
 
-  const jobCount = chosen.length * count;
+  const jobCount = chosen.length * count * Math.max(batch.length, 1);
   // 预估耗时：每个视频按 3 分钟累加
   const SECONDS_PER_VIDEO = 180;
   const estimate = useMemo(() => ({ seconds: jobCount * SECONDS_PER_VIDEO }), [jobCount]);
@@ -240,20 +267,25 @@ export default function WorkbenchPage() {
   }
 
 
-  const refRoles = refs.map((item) => item.role);
+  // 每条提示词各自检查素材合不合模型的输入方式
+  const roleSets = batch.length
+    ? batch.map((item) => ({ title: "「" + item.title + "」", roles: item.refs.map((r) => r.role) }))
+    : [{ title: "", roles: refs.map((item) => item.role) }];
+  function issueOf(model: ModelInfo): string {
+    for (const { title, roles } of roleSets) {
+      const issue = modeIssue(model.input_mode || "any", roles);
+      if (issue) return title + issue;
+    }
+    return "";
+  }
 
   async function submit() {
-    const issues = chosen
-      .map((model) => {
-        const issue = modeIssue(model.input_mode || "any", refRoles);
-        return issue ? model.alias + "：" + issue : "";
-      })
-      .filter(Boolean);
+    const issues = chosen.map((model) => (issueOf(model) ? model.alias + "：" + issueOf(model) : "")).filter(Boolean);
     if (issues.length) {
       setError(issues.join("；"));
       return;
     }
-    if (!prompt.trim()) {
+    if (!batch.length && !prompt.trim()) {
       setError("请填写提示词");
       return;
     }
@@ -261,6 +293,7 @@ export default function WorkbenchPage() {
       setError("请至少选择一个模型");
       return;
     }
+    if (jobCount > 12 && !window.confirm(`这次会生成 ${jobCount} 条视频，提交后就开始计费。确定提交？`)) return;
     setSubmitting(true);
     setError("");
     try {
@@ -279,17 +312,14 @@ export default function WorkbenchPage() {
         body: JSON.stringify({
           name: new Date().toLocaleString("zh-CN") + " 批次",
           targets,
-          prompt,
+          prompt: batch.length ? "" : prompt,
+          prompt_ids: batch.map((item) => item.id),
           ratio,
           duration,
           resolution,
           count,
           seed: sameSeed ? Math.floor(Math.random() * 2_000_000_000) : null,
-          references: refs.map((item) =>
-            item.ref_id
-              ? { ref_id: item.ref_id, role: item.role }
-              : { url: item.url, kind: item.kind, role: item.role }
-          ),
+          references: batch.length ? [] : refs.map(refPayload),
         }),
       });
       router.push("/runs/" + result.batch_id);
@@ -400,8 +430,8 @@ export default function WorkbenchPage() {
                             ? " · " + INPUT_MODE_LABELS[model.input_mode]
                             : ""}
                         </div>
-                        {selectedModels.includes(model.id) && modeIssue(model.input_mode || "any", refRoles) ? (
-                          <span className="chip-note">{modeIssue(model.input_mode || "any", refRoles)}</span>
+                        {selectedModels.includes(model.id) && issueOf(model) ? (
+                          <span className="chip-note">{issueOf(model)}</span>
                         ) : null}
                       </div>
                       <span className="option-side">{BILLING_LABELS[model.price_unit] || model.price_unit}</span>
@@ -423,11 +453,49 @@ export default function WorkbenchPage() {
               open={library.open}
               saveText={library.saveText}
               onClose={() => setLibrary({ open: false, saveText: null })}
-              onPick={(body) => {
-                if (prompt.trim() && prompt !== body && !window.confirm("用模板替换当前输入的提示词？")) return;
-                setPrompt(body);
+              onPick={applyPrompt}
+              onPickMany={setBatch}
+              current={{
+                refs: refs.map((r) => ({ key: r.key, kind: r.kind, role: r.role, name: r.name, ref_id: r.ref_id, url: r.url || null })),
+                ratio,
+                duration,
+                resolution,
               }}
             />
+            {batch.length ? (
+              <div>
+                <div className="muted" style={{ marginBottom: 10 }}>
+                  已从提示词库选 {batch.length} 条，每条各用自己的素材，下面的生成参数统一使用。
+                </div>
+                {batch.map((item) => (
+                  <div className="prompt-item" key={item.id}>
+                    <div className="prompt-item-head">
+                      <strong>{item.title}</strong>
+                      <button
+                        className="btn btn-sm btn-ghost"
+                        onClick={() => setBatch((prev) => prev.filter((x) => x.id !== item.id))}
+                      >
+                        移除
+                      </button>
+                    </div>
+                    <div className="prompt-body">{item.body}</div>
+                    <div className="muted" style={{ fontSize: 12 }}>
+                      {item.refs.length ? `${item.refs.length} 份素材` : "没有素材"}
+                      {specText(item) ? ` · 存的规格 ${specText(item)}` : ""}
+                    </div>
+                  </div>
+                ))}
+                <div className="row-actions">
+                  <button className="btn btn-sm" onClick={() => setLibrary({ open: true, saveText: null })}>
+                    重新选
+                  </button>
+                  <button className="btn btn-sm" onClick={() => setBatch([])}>
+                    改为手写一条
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <>
             <div className="prompt-editor">
               <textarea
                 value={prompt}
@@ -540,6 +608,8 @@ export default function WorkbenchPage() {
                 <div className="notice">首帧 / 尾帧模式下不能再加参考图或参考视频。</div>
               ) : null}
             </div>
+              </>
+            )}
           </div>
 
           <div className="card">
@@ -642,7 +712,7 @@ export default function WorkbenchPage() {
                 {chosen.map((m) => (
                   <li key={m.id}>
                     <span>{m.alias}</span>
-                    <span>× {count}</span>
+                    <span>× {count * Math.max(batch.length, 1)}</span>
                   </li>
                 ))}
               </ul>
@@ -663,7 +733,7 @@ export default function WorkbenchPage() {
             </div>
             <div className="estimate-row">
               <span>参考素材</span>
-              <strong>{refs.length ? refs.length + " 份" : "无"}</strong>
+              <strong>{usedRefs.length ? usedRefs.length + " 份" : "无"}</strong>
             </div>
             <button
               className="btn btn-primary btn-lg btn-block"

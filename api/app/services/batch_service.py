@@ -11,7 +11,7 @@ from ..adapters.registry import adapter_class, capabilities, modality_of
 from ..core.config import settings
 from ..core.errors import AppError
 from ..core.security import new_id
-from ..models.orm import Batch, Job, Provider, ProviderModel, User
+from ..models.orm import Batch, Job, Prompt, Provider, ProviderModel, User
 from ..schemas.batches import BatchCreate
 from .pricing import unit_cost
 from .references import has_uploaded_video, normalize_refs
@@ -36,6 +36,15 @@ def _check_mode(alias: str, mode: str, refs: list[dict]) -> None:
 
 WAVE_SECONDS = 300
 ESTIMATE_OVERHEAD = 60
+
+
+@dataclass
+class Topic:
+    """要生成的一条：手写的只有一条、没有标题；从提示词库挑的每条各带自己的素材。"""
+
+    prompt: str
+    refs: list[dict]
+    title: str = ""
 
 
 @dataclass
@@ -91,6 +100,29 @@ async def _p50_by_provider(
     return result
 
 
+async def _topics(session: AsyncSession, payload: BatchCreate) -> list[Topic]:
+    if payload.prompt_ids:
+        if payload.prompt.strip() or payload.references:
+            raise _fail("挑了提示词库里的提示词，就不能再另写提示词或加素材")
+        found = {
+            p.id: p
+            for p in await session.scalars(select(Prompt).where(Prompt.id.in_(payload.prompt_ids)))
+        }
+        chosen = [found.get(i) for i in dict.fromkeys(payload.prompt_ids)]
+        if None in chosen:
+            raise _fail("有提示词已经被删除，请刷新后重选")
+        # 重新校验一遍，素材文件可能已经清理
+        return [
+            Topic(p.body, await normalize_refs(session, p.refs_json or []), p.title) for p in chosen
+        ]
+    if not payload.prompt.strip():
+        raise _fail("请填写提示词")
+    refs = await normalize_refs(
+        session, [r.model_dump(exclude_none=True) for r in payload.references]
+    )
+    return [Topic(payload.prompt, refs)]
+
+
 async def create_batch(session: AsyncSession, user: User, payload: BatchCreate) -> dict:
     provider_ids = [t.provider_id for t in payload.targets]
     model_ids = [mid for t in payload.targets for mid in t.model_ids]
@@ -108,11 +140,10 @@ async def create_batch(session: AsyncSession, user: User, payload: BatchCreate) 
         ).all()
     }
 
-    refs = await normalize_refs(
-        session, [r.model_dump(exclude_none=True) for r in payload.references]
-    )
-    need_image = any(r["kind"] == "image" for r in refs)
-    need_video = any(r["kind"] == "video" for r in refs)
+    topics = await _topics(session, payload)
+    all_refs = [r for t in topics for r in t.refs]
+    need_image = any(r["kind"] == "image" for r in all_refs)
+    need_video = any(r["kind"] == "video" for r in all_refs)
 
     plans: list[Plan] = []
     seen: set[tuple[int, int]] = set()
@@ -131,7 +162,7 @@ async def create_batch(session: AsyncSession, user: User, payload: BatchCreate) 
         if need_video and not caps["supports_video_ref"]:
             raise _fail(f"平台 {provider.name} 不支持参考视频，请取消勾选该平台或去掉参考视频")
         if (
-            has_uploaded_video(refs)
+            has_uploaded_video(all_refs)
             and adapter_class(provider.protocol).video_ref_transport == "public_url"
             and not settings.public_base_url.strip()
         ):
@@ -152,7 +183,13 @@ async def create_batch(session: AsyncSession, user: User, payload: BatchCreate) 
                 raise _fail(f"模型 {model.alias} 不属于平台 {provider.name}")
             if not model.enabled:
                 raise _fail(f"模型 {model.alias} 已停用")
-            _check_mode(model.alias, model.input_mode or "any", refs)
+            for topic in topics:
+                try:
+                    _check_mode(model.alias, model.input_mode or "any", topic.refs)
+                except AppError as exc:
+                    if not topic.title:
+                        raise
+                    raise _fail(f"「{topic.title}」{exc.message}") from exc
 
             ratios = model.ratios_json or []
             if ratios and payload.ratio not in ratios:
@@ -174,7 +211,6 @@ async def create_batch(session: AsyncSession, user: User, payload: BatchCreate) 
             plans.append(Plan(provider, model, resolution, cost))
 
     batch_id = new_id("b")
-    prompt_hash = _prompt_hash(payload.prompt, refs)
     total_cost = 0.0
     index = 0
 
@@ -189,20 +225,20 @@ async def create_batch(session: AsyncSession, user: User, payload: BatchCreate) 
 
     for plan in plans:
         # 同一轮重复在各平台用同一个种子，不同轮用不同种子：既能横向对比，又保留多条的意义
-        for repeat in range(payload.count):
+        for topic, repeat in [(t, n) for t in topics for n in range(payload.count)]:
             session.add(
                 Job(
                     id=new_id("j"),
                     batch_id=batch_id,
                     provider_id=plan.provider.id,
                     provider_model_id=plan.model.id,
-                    prompt=payload.prompt,
-                    prompt_hash=prompt_hash,
+                    prompt=topic.prompt,
+                    prompt_hash=_prompt_hash(topic.prompt, topic.refs),
                     ratio=payload.ratio,
                     duration=payload.duration,
                     resolution=plan.resolution,
                     seed=(payload.seed + repeat) if payload.seed is not None else None,
-                    refs_json=refs or None,
+                    refs_json=topic.refs or None,
                     idx=index,
                     status="pending",
                     cost=round(plan.unit_cost, 2),
@@ -213,11 +249,23 @@ async def create_batch(session: AsyncSession, user: User, payload: BatchCreate) 
 
     batch.total_jobs = index
     batch.stats_json = {"estimated_cost": round(total_cost, 2)}
+    if payload.prompt_ids:
+        batch.stats_json["questions"] = [
+            {
+                "title": t.title,
+                "prompt": t.prompt,
+                "refs": t.refs,
+                "hash": _prompt_hash(t.prompt, t.refs),
+            }
+            for t in topics
+        ]
     await session.commit()
 
     per_provider: dict[int, int] = {}
     for plan in plans:
-        per_provider[plan.provider.id] = per_provider.get(plan.provider.id, 0) + payload.count
+        per_provider[plan.provider.id] = per_provider.get(
+            plan.provider.id, 0
+        ) + payload.count * len(topics)
     stats = await _p50_by_provider(session, list(per_provider.keys()))
     estimated_seconds = 0.0
     samples = 0

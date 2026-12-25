@@ -737,6 +737,7 @@ a.ref-item:hover { box-shadow: var(--shadow); transform: translateY(-1px); }
 .tab {
   padding: 0 16px; height: 34px; display: inline-flex; align-items: center; font-size: 13.5px; font-weight: 600; color: var(--muted);
   cursor: pointer; border-radius: 9px; white-space: nowrap; transition: background .15s, color .15s;
+  border: 0; background: none; font-family: inherit;
 }
 .tab:hover { color: var(--text); }
 .tab.active { color: var(--text); background: var(--surface); box-shadow: 0 1px 3px rgba(20,20,15,.1), 0 0 0 1px var(--hairline); }

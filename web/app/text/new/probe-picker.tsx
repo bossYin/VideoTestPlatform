@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { Dispatch, SetStateAction, useState } from "react";
 import { CATEGORY_LABELS, CODE_TYPE_LABELS, ProbeInfo, TOOL_TYPE_LABELS } from "../../../lib/text";
 
 const TYPE_LABELS: Record<string, string> = { ...CODE_TYPE_LABELS, ...TOOL_TYPE_LABELS, all: "多处" };
@@ -14,7 +14,7 @@ export function ProbePicker({
 }: {
   probes: ProbeInfo[];
   picked: string[];
-  onChange: (ids: string[]) => void;
+  onChange: Dispatch<SetStateAction<string[]>>;
 }) {
   const [query, setQuery] = useState("");
   const q = query.trim().toLowerCase();
@@ -22,8 +22,10 @@ export function ProbePicker({
   const categories = [...new Set(shown.map((p) => p.category))];
 
   function toggle(ids: string[]) {
-    const all = ids.every((id) => picked.includes(id));
-    onChange(all ? picked.filter((id) => !ids.includes(id)) : [...new Set([...picked, ...ids])]);
+    onChange((prev) => {
+      const all = ids.every((id) => prev.includes(id));
+      return all ? prev.filter((id) => !ids.includes(id)) : [...new Set([...prev, ...ids])];
+    });
   }
 
   return (

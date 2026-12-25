@@ -106,6 +106,11 @@ class Prompt(Base):
     body: Mapped[str] = mapped_column(Text)
     category: Mapped[str | None] = mapped_column(String(32), nullable=True)
     tags_json: Mapped[list[str]] = mapped_column(JSON, default=list)
+    # 参考素材，格式同 jobs.refs_json；默认规格在工作台选用时带出来，空为不限
+    refs_json: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON, nullable=True)
+    ratio: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    duration: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    resolution: Mapped[str | None] = mapped_column(String(16), nullable=True)
     created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 

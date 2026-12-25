@@ -282,7 +282,7 @@ export default function LeaderboardPage() {
             同一题库版本下每个通道最近一次的成绩。看梯队比看名次可靠：同一梯队里差距不显著，可以按速度和价格挑
           </div>
         </div>
-        <Link href="/text/new" className="btn btn-primary">
+        <Link href="/text/new" className="btn btn-primary btn-gradient">
           <IconPlus size={15} />
           新建测评
         </Link>
@@ -453,7 +453,7 @@ export default function LeaderboardPage() {
             <div style={{ marginBottom: 16 }}>
               先勾选各模型的参照通道跑一次完整档，得到原厂基准；再跑各家中转，成绩会自动出现在这里
             </div>
-            <Link href="/text/new" className="btn btn-primary">
+            <Link href="/text/new" className="btn btn-primary btn-gradient">
               <IconPlus size={15} />
               新建测评
             </Link>

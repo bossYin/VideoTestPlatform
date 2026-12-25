@@ -19,7 +19,7 @@ from .probes import long_context as long_probe
 from .probes import svg as svg_probe
 from .probes import tools as tools_probe
 from .probes.base import apply_effort, request_to_json
-from .suite import CALIBRATE_TIER, DRAW_TIER, SuiteError, get_suite
+from .suite import CALIBRATE_TIER, DRAW_TIER, PICK_TIER, SuiteError, get_suite
 from .timeouts import job_score
 
 TIER_ORDER = {"A": 0, "B": 1}
@@ -143,12 +143,17 @@ async def create_text_batch(
     model_ids: list[int],
     suite_id: str,
     tier: str,
+    probe_ids: list[str] | None = None,
 ) -> dict[str, Any]:
     if not model_ids:
         raise _fail("请至少选择一个代码生成模型")
+    if tier == PICK_TIER and not probe_ids:
+        raise _fail("请至少选择一道题")
+    if tier != PICK_TIER and probe_ids:
+        raise _fail("只有挑题测才能指定题目")
     try:
         suite = get_suite(suite_id)
-        selection = suite.select(tier)
+        selection = suite.pick(probe_ids or []) if tier == PICK_TIER else suite.select(tier)
     except SuiteError as exc:
         raise _fail(str(exc)) from exc
     if not selection:
@@ -210,8 +215,10 @@ async def create_text_batch(
                         request_json=payload,
                     )
                 )
+    if not jobs:
+        raise _fail("选中的模型都不支持这些题，没有可跑的")
     batch.total_jobs = len(jobs)
-    batch.stats_json = {"estimated_cost": round(cost, 4)}
+    batch.stats_json = {"estimated_cost": round(cost, 4), "scored_hash": suite.scored_hash()}
     session.add_all(jobs)
     await session.commit()
     return {

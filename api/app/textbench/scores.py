@@ -16,9 +16,10 @@ from ..core.security import new_id
 from ..models.orm import Batch, Provider, ProviderModel, TextScore
 from . import stats, verdict
 from .probes import fingerprint
+from .suite import PICK_TIER, SCORED_CATEGORIES
 
 # 计入能力分的类别（指纹、性能不计分）
-CATEGORIES = ("code", "contest", "tools", "long_context")
+CATEGORIES = SCORED_CATEGORIES
 FINISHED = ("done", "partial")
 
 
@@ -111,6 +112,8 @@ async def _latest_scores(
             TextScore.suite_id == (batch.suite_id or ""),
             TextScore.suite_version == (batch.suite_version or ""),
             TextScore.batch_id != batch.id,
+            # 只挑了几道题的成绩不当基准
+            TextScore.tier != PICK_TIER,
             TextScore.canonical_model.in_(canonicals),
             TextScore.is_reference.is_(reference),
         )

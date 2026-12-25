@@ -13,8 +13,8 @@ from ..core.db import get_session
 from ..core.errors import AppError
 from ..deps import get_current_user, require_admin
 from ..models.orm import AuditLog, Batch, TextJob, User
-from ..textbench import leaderboard, reviews, service
-from ..textbench.suite import list_suites
+from ..textbench import leaderboard, reviews, service, timeline
+from ..textbench.suite import SuiteError, list_probes, list_suites
 
 router = APIRouter()
 
@@ -24,11 +24,21 @@ class TextBatchCreate(BaseModel):
     model_ids: list[int] = Field(min_length=1, max_length=50)
     suite_id: str = Field(default="default", min_length=1, max_length=64)
     tier: str = Field(default="quick", min_length=1, max_length=16)
+    # tier 为 picked 时指定要测的题
+    probe_ids: list[str] = Field(default_factory=list, max_length=500)
 
 
 @router.get("/suites")
 async def get_suites(_user: User = Depends(get_current_user)) -> list[dict]:
     return list_suites()
+
+
+@router.get("/suites/{suite_id}/probes")
+async def get_probes(suite_id: str, _user: User = Depends(get_current_user)) -> list[dict]:
+    try:
+        return list_probes(suite_id)
+    except SuiteError as exc:
+        raise AppError("NOT_FOUND", str(exc), 404) from exc
 
 
 @router.get("/targets")
@@ -52,6 +62,7 @@ async def create_batch(
         model_ids=payload.model_ids,
         suite_id=payload.suite_id,
         tier=payload.tier,
+        probe_ids=payload.probe_ids,
     )
     session.add(
         AuditLog(
@@ -153,6 +164,20 @@ async def get_leaderboard(
     session: AsyncSession = Depends(get_session),
 ) -> dict:
     return await leaderboard.board(session, suite_id=suite_id, version=version, tier=tier)
+
+
+@router.get("/leaderboard/timeline")
+async def get_timeline(
+    suite_id: str = Query(default="default", min_length=1, max_length=64),
+    canonical_model: str = Query(default="", max_length=128),
+    days: int = Query(default=90),
+    _user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> dict:
+    """完整档的历次成绩。canonical_model 不传时取最近测过的模型，传 __all__ 不限模型。"""
+    return await timeline.timeline(
+        session, suite_id=suite_id, canonical_model=canonical_model, days=days
+    )
 
 
 @router.get("/leaderboard/compare")

@@ -149,6 +149,7 @@ async def stored_baselines(
             "observations": stored_observations(score),
             "cache_suspect": _cache_suspect(stored_observations(score)),
             "rates": stored_rates(score),
+            "reasoning_effort": (score.perf_json or {}).get("reasoning_effort") or "",
         }
     for value in found.values():
         value.pop("_rank")
@@ -194,6 +195,12 @@ async def judge(
                 truncation=truncation,
                 baseline_cache=bool(baseline.get("cache_suspect")),
             )
+            mine_effort, theirs = channel["reasoning_effort"], baseline.get("reasoning_effort", "")
+            if channel["verdict"] and mine_effort != theirs:
+                channel["verdict"]["evidence"].append(
+                    f"思考强度不一致（当前{mine_effort or '默认'}，"
+                    f"参照{theirs or '默认'}），分数差距可能来自强度不同"
+                )
             continue
         others = await cross_rates(
             session, batch, channels, channel["canonical_model"], channel["provider_model_id"]
@@ -239,6 +246,7 @@ def perf_json(channel: dict[str, Any]) -> dict[str, Any]:
         "solve_p50_ms": perf.get("solve_p50_ms"),
         "error_rate": perf.get("error_rate"),
         "session_cache_rate": perf.get("session_cache_rate"),
+        "reasoning_effort": channel.get("reasoning_effort") or "",
         "cost": cost,
         # 每道能力题平均花多少钱（含采样次数）
         "cost_per_item": round(cost / items, 6) if cost is not None and items else None,

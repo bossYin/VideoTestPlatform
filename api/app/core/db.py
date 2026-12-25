@@ -61,6 +61,8 @@ _SQLITE_COLUMNS = [
     ("provider_models", "context_window", "INTEGER", None),
     ("provider_models", "supports_tools", "BOOLEAN NOT NULL DEFAULT 1", None),
     ("provider_models", "supports_reasoning", "BOOLEAN NOT NULL DEFAULT 0", None),
+    ("provider_models", "reasoning_effort", "VARCHAR(16)", None),
+    ("provider_models", "reasoning_budget", "INTEGER", None),
     ("provider_models", "price_input", "FLOAT NOT NULL DEFAULT 0", None),
     ("provider_models", "price_output", "FLOAT NOT NULL DEFAULT 0", None),
     ("batches", "suite_id", "VARCHAR(64)", None),

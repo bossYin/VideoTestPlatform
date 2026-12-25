@@ -321,6 +321,8 @@ export type Channel = {
   protocol_label: string;
   is_reference: boolean;
   reference_tier: string | null;
+  // 测的时候用的思考强度，没单独设为空
+  reasoning_effort?: string;
   progress: { total: number; [status: string]: number };
   perf: Perf;
   fingerprint?: Fingerprint;

@@ -59,6 +59,9 @@ export type ModelInfo = {
   context_window: number | null;
   supports_tools: boolean;
   supports_reasoning: boolean;
+  // 空为沿用上游默认
+  reasoning_effort: string | null;
+  reasoning_budget: number | null;
   price_input: number;
   price_output: number;
 };

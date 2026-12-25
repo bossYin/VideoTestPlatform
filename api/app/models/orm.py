@@ -89,6 +89,9 @@ class ProviderModel(Base):
     context_window: Mapped[int | None] = mapped_column(Integer, nullable=True)
     supports_tools: Mapped[bool] = mapped_column(Boolean, default=True)
     supports_reasoning: Mapped[bool] = mapped_column(Boolean, default=False)
+    # 思考强度（none 到 max，空为沿用上游默认）和思考预算（token，主要给 Anthropic 协议）
+    reasoning_effort: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    reasoning_budget: Mapped[int | None] = mapped_column(Integer, nullable=True)
     price_input: Mapped[float] = mapped_column(default=0.0)
     price_output: Mapped[float] = mapped_column(default=0.0)
 

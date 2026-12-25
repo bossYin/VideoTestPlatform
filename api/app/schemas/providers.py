@@ -8,6 +8,8 @@ from pydantic import BaseModel, Field
 InputMode = Literal["any", "text", "image", "reference"]
 # 参照等级：A 官方直连 / B 可信云厂商（C、D 由系统自动产生，不在模型上配置）
 ReferenceTier = Literal["A", "B"]
+# 思考强度，从不思考到最强
+ReasoningEffort = Literal["none", "minimal", "low", "medium", "high", "xhigh", "max"]
 Protocol = Literal[
     "ark", "baidu_vod", "openai_video", "openai_chat", "openai_responses", "anthropic_messages"
 ]
@@ -85,6 +87,8 @@ class ModelCreate(BaseModel):
     context_window: int | None = Field(default=None, ge=1024, le=10_000_000)
     supports_tools: bool = True
     supports_reasoning: bool = False
+    reasoning_effort: ReasoningEffort | None = None
+    reasoning_budget: int | None = Field(default=None, ge=1024, le=131072)
     # 每百万 token 单价（元）
     price_input: float = Field(default=0, ge=0)
     price_output: float = Field(default=0, ge=0)
@@ -107,5 +111,7 @@ class ModelUpdate(BaseModel):
     context_window: int | None = Field(default=None, ge=1024, le=10_000_000)
     supports_tools: bool | None = None
     supports_reasoning: bool | None = None
+    reasoning_effort: ReasoningEffort | None = None
+    reasoning_budget: int | None = Field(default=None, ge=1024, le=131072)
     price_input: float | None = Field(default=None, ge=0)
     price_output: float | None = Field(default=None, ge=0)

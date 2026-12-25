@@ -134,6 +134,8 @@ class OpenAIResponsesAdapter(TextAdapter):
                 for t in req.tools
             ]
             body["tool_choice"] = _tool_choice(req.tool_choice)
+        if req.reasoning_effort and req.reasoning is not False:
+            body["reasoning"] = {"effort": req.reasoning_effort}
         # 与 openai_chat 一致：思考开关的参数由平台配置给出，例如 {"reasoning": {"effort": "high"}}
         if req.reasoning is not None:
             fragment = self.extra.get("reasoning_on" if req.reasoning else "reasoning_off")

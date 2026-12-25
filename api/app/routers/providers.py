@@ -117,9 +117,18 @@ def _model_out(model: ProviderModel) -> dict:
         "context_window": model.context_window,
         "supports_tools": bool(model.supports_tools),
         "supports_reasoning": bool(model.supports_reasoning),
+        "reasoning_effort": model.reasoning_effort,
+        "reasoning_budget": model.reasoning_budget,
         "price_input": model.price_input or 0.0,
         "price_output": model.price_output or 0.0,
     }
+
+
+def _check_reasoning(model: ProviderModel) -> None:
+    """没勾「支持思考」时不能设思考强度和预算。"""
+    wants = (model.reasoning_effort or "none") != "none" or model.reasoning_budget
+    if wants and not model.supports_reasoning:
+        raise AppError("VALIDATION_ERROR", "设置思考强度或思考预算前，请先勾选支持思考", 422)
 
 
 def _check_reference(model: ProviderModel) -> None:
@@ -356,10 +365,13 @@ async def create_model(
         context_window=payload.context_window,
         supports_tools=payload.supports_tools,
         supports_reasoning=payload.supports_reasoning,
+        reasoning_effort=payload.reasoning_effort,
+        reasoning_budget=payload.reasoning_budget,
         price_input=payload.price_input,
         price_output=payload.price_output,
     )
     _check_reference(model)
+    _check_reasoning(model)
     session.add(model)
     session.add(
         AuditLog(
@@ -410,12 +422,17 @@ async def update_model(
         model.durations_json = payload.durations
     if payload.resolutions is not None:
         model.resolutions_json = payload.resolutions
-    # 这两项允许显式清空
+    # 这几项允许显式清空
     if "reference_tier" in payload.model_fields_set:
         model.reference_tier = payload.reference_tier
     if "context_window" in payload.model_fields_set:
         model.context_window = payload.context_window
+    if "reasoning_effort" in payload.model_fields_set:
+        model.reasoning_effort = payload.reasoning_effort
+    if "reasoning_budget" in payload.model_fields_set:
+        model.reasoning_budget = payload.reasoning_budget
     _check_reference(model)
+    _check_reasoning(model)
     # 标准模型名变了（含清空后回落到上游模型名）：已存的榜单成绩跟着改，
     # 否则榜单按旧名、画廊按新名分组，同一个模型会拆成两张卡
     if canonical_of(model) != canonical_before:

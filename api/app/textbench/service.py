@@ -18,7 +18,7 @@ from .probes import fingerprint, get_probe
 from .probes import long_context as long_probe
 from .probes import svg as svg_probe
 from .probes import tools as tools_probe
-from .probes.base import request_to_json
+from .probes.base import apply_effort, request_to_json
 from .suite import CALIBRATE_TIER, DRAW_TIER, SuiteError, get_suite
 from .timeouts import job_score
 
@@ -189,7 +189,7 @@ async def create_text_batch(
             request = probe.build(item, model)
             if request is None:
                 continue
-            payload = request_to_json(request)
+            payload = request_to_json(apply_effort(item, model, request))
             tokens_in, tokens_out = _estimate_tokens(payload)
             estimate_input = getattr(probe, "estimate_input_tokens", None)
             if estimate_input is not None:
@@ -253,6 +253,15 @@ def _call_stat(job: TextJob) -> perf.CallStat:
         later_cached_tokens=later_cached,
         category=job.category,
     )
+
+
+def _effort(jobs: list[TextJob]) -> str:
+    """这个通道测的时候用的思考强度（建批次时写进请求，之后改模型配置不影响）；没设为空。"""
+    for job in jobs:
+        effort = (job.request_json or {}).get("reasoning_effort")
+        if effort and job.category != "fingerprint":
+            return str(effort)
+    return ""
 
 
 def _long_row(job: TextJob, items: dict[str, dict[str, Any]]) -> dict[str, Any]:
@@ -338,6 +347,7 @@ async def batch_report(
                 "protocol_label": protocol_info(provider.protocol)["label"],
                 "is_reference": any(j.is_reference for j in rows),
                 "reference_tier": model.reference_tier,
+                "reasoning_effort": _effort(rows),
                 "progress": {"total": len(rows), **counts},
                 "perf": perf.summarize(
                     [_call_stat(j) for j in rows], model.price_input, model.price_output
@@ -441,6 +451,7 @@ async def batch_report(
             "label": f"{ref['provider_name']} / {ref['alias']}",
             "tier": ref["reference_tier"] or "C",
             "rates": scores.channel_rates(ref),
+            "reasoning_effort": ref["reasoning_effort"],
             "cache_suspect": ((ref.get("fingerprint") or {}).get("cache") or {}).get("status")
             == "suspect",
         }

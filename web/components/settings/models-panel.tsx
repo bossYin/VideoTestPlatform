@@ -19,6 +19,9 @@ const RATIOS = ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9", "adaptive"];
 const DURATIONS = [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 20, 25, 30];
 const RESOLUTIONS = ["480p", "720p", "1080p"];
 
+// 思考强度从低到高；和后端 schemas/providers.py 一致
+const EFFORTS = ["none", "minimal", "low", "medium", "high", "xhigh", "max"];
+
 type FormState = {
   id: number | null;
   alias: string;
@@ -34,6 +37,8 @@ type FormState = {
   context_window: string;
   supports_tools: boolean;
   supports_reasoning: boolean;
+  reasoning_effort: string;
+  reasoning_budget: string;
   price_input: number;
   price_output: number;
   is_reference: boolean;
@@ -54,6 +59,8 @@ const EMPTY: FormState = {
   context_window: "",
   supports_tools: true,
   supports_reasoning: false,
+  reasoning_effort: "",
+  reasoning_budget: "",
   price_input: 0,
   price_output: 0,
   is_reference: false,
@@ -132,6 +139,8 @@ export default function ModelsPanel({ version }: { version: number }) {
       context_window: model.context_window ? String(model.context_window) : "",
       supports_tools: model.supports_tools,
       supports_reasoning: model.supports_reasoning,
+      reasoning_effort: model.reasoning_effort || "",
+      reasoning_budget: model.reasoning_budget ? String(model.reasoning_budget) : "",
       price_input: model.price_input,
       price_output: model.price_output,
       is_reference: model.is_reference,
@@ -149,6 +158,9 @@ export default function ModelsPanel({ version }: { version: number }) {
       context_window: context,
       supports_tools: f.supports_tools,
       supports_reasoning: f.supports_reasoning,
+      // 取消勾选「支持思考」时一起清空
+      reasoning_effort: (f.supports_reasoning && f.reasoning_effort) || null,
+      reasoning_budget: f.supports_reasoning && f.reasoning_budget.trim() ? Number(f.reasoning_budget) : null,
       price_input: f.price_input,
       price_output: f.price_output,
       is_reference: f.is_reference,
@@ -163,6 +175,10 @@ export default function ModelsPanel({ version }: { version: number }) {
     if (isText && form.context_window.trim()) {
       const n = Number(form.context_window);
       if (!Number.isInteger(n) || n < 1024) return setError("上下文长度填整数 token 数，至少 1024；不知道就留空");
+    }
+    if (isText && form.supports_reasoning && form.reasoning_budget.trim()) {
+      const n = Number(form.reasoning_budget);
+      if (!Number.isInteger(n) || n < 1024 || n > 131072) return setError("思考预算填 1024 到 131072 之间的整数，不知道就留空");
     }
     if (!isText && (!form.ratios.length || !form.durations.length || !form.resolutions.length)) {
       return setError("比例、时长、分辨率至少各选一个");
@@ -343,7 +359,7 @@ export default function ModelsPanel({ version }: { version: number }) {
                     onChange={(e) => update("context_window", e.target.value)}
                     placeholder="例如 128000"
                   />
-                  <div className="hint">填官方标称值。长上下文测试会按它出题，检查中转有没有偷偷截断。</div>
+                  <div className="hint">填官方标称值。长上下文测试会按它出题，检查中转有没有偷偷截断；不填按 272K 测。</div>
                 </div>
                 <div className="field">
                   <label>能力</label>
@@ -364,6 +380,39 @@ export default function ModelsPanel({ version }: { version: number }) {
                     支持思考（推理）
                   </label>
                 </div>
+                {form.supports_reasoning ? (
+                  <>
+                    <div className="field">
+                      <label htmlFor="reasoning-effort">思考强度</label>
+                      <select
+                        id="reasoning-effort"
+                        value={form.reasoning_effort}
+                        onChange={(e) => update("reasoning_effort", e.target.value)}
+                      >
+                        <option value="">默认（沿用上游）</option>
+                        {EFFORTS.map((v) => (
+                          <option key={v} value={v}>
+                            {v}
+                          </option>
+                        ))}
+                      </select>
+                      <div className="hint">改了只影响之后的测评；强度不同的成绩在趋势图里分开画线。</div>
+                    </div>
+                    <div className="field">
+                      <label htmlFor="reasoning-budget">思考预算（token，可选）</label>
+                      <input
+                        id="reasoning-budget"
+                        type="number"
+                        min={1024}
+                        max={131072}
+                        value={form.reasoning_budget}
+                        onChange={(e) => update("reasoning_budget", e.target.value)}
+                        placeholder="留空按强度换算"
+                      />
+                      <div className="hint">只对 Anthropic 协议有效。</div>
+                    </div>
+                  </>
+                ) : null}
                 <div className="field full">
                   <label className="checkbox" style={{ fontWeight: 500 }}>
                     <input

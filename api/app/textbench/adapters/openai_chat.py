@@ -107,6 +107,8 @@ class OpenAIChatAdapter(TextAdapter):
                 for t in req.tools
             ]
             body["tool_choice"] = _tool_choice(req.tool_choice)
+        if req.reasoning_effort and req.reasoning is not False:
+            body["reasoning_effort"] = req.reasoning_effort
         # 各家开关思考的参数不同（GLM 用 thinking.type，部分中转用 enable_thinking），
         # 由平台配置给出请求体片段，不在代码里写死
         if req.reasoning is not None:

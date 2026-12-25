@@ -65,6 +65,9 @@ class ChatRequest:
     temperature: float | None = None
     # 是否要求开启思考；None 表示不干预，用模型默认行为
     reasoning: bool | None = None
+    # 思考强度（none / minimal / low / medium / high / xhigh / max）和思考预算；空为沿用上游默认
+    reasoning_effort: str = ""
+    reasoning_budget: int | None = None
     # 原样合并进请求体，用于各家的私有参数
     extra: dict[str, Any] = field(default_factory=dict)
 

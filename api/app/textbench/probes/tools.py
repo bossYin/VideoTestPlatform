@@ -544,6 +544,8 @@ class ToolsProbe:
             max_tokens=request.max_tokens,
             temperature=request.temperature,
             reasoning=request.reasoning,
+            reasoning_effort=request.reasoning_effort,
+            reasoning_budget=request.reasoning_budget,
             extra=request.extra,
         )
 

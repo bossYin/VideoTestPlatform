@@ -123,7 +123,8 @@ Base：`/api`。全部 JSON，时间 ISO-8601 UTC。登录态走 HttpOnly Cookie
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | GET | `/api/prompts?category=` | 列表 |
-| POST | `/api/prompts` | 新增 |
+| POST | `/api/prompts` | 新增；可带 `references`、`ratio`、`duration`、`resolution` |
+| POST | `/api/prompts/from-job` | 把一次生成的提示词、素材和规格存入：`{job_id, title, category?}` |
 | PATCH | `/api/prompts/{id}` | 修改 |
 | DELETE | `/api/prompts/{id}` | 删除 |
 
@@ -268,6 +269,10 @@ data: {}
 }]
 ```
 
+### GET /api/text/suites/{id}/probes
+
+挑题测用的题目列表：`probe_id, category, title, type, difficulty, samples, quick, full`，不含题面和答案。
+
 ### GET /api/text/targets
 按标准模型分组列出代码生成模型，标出每组的参照通道，以及每个通道在各题库版本、档位下最新一次成绩的时间（新建页据此提示「不必重跑」）。
 ```json
@@ -290,6 +295,8 @@ data: {}
 **只跑勾选的通道**，不再自动带参照。勾选的通道里标了参照（A、B 级）的，记为本批次的参照，跑完就是新的原厂基准，`references` 是它们的个数。不支持思考的模型跳过思考题。
 
 `tier` 可选题库定义的档位，以及两个内置档位：`draw`（绘图：只画全部 SVG 题，每题画一张；不算能力分、不写 `text_scores`、没有真伪结论，画的图进榜单画廊）和 `calibrate`（校准：每题 1 次；完整档的代码题写了 `tags` 时只跑完整档那些题，否则跑全部代码题）。校准批次不分参照，`references` 为 0。
+
+`tier` 传 `picked` 时用 `probe_ids` 指定题目，其他档位不能带。
 
 ### GET /api/text/batches
 分页列出代码生成批次，字段同视频批次列表，另有 `suite_id`、`tier`。视频的 `/api/batches` 不再返回代码生成批次。
@@ -464,6 +471,11 @@ data: {}
 
 ### DELETE /api/text/leaderboard/drawings
 仅 admin。参数：`suite_id`、`provider_model_id`。删掉这个通道在该题库画过的全部 SVG 及评分（报告里的画廊也一起没了）。返回 `{"removed": 条数}`，没有图时 404。
+
+### GET /api/text/leaderboard/timeline?suite_id=&canonical_model=&days=
+
+完整档的历次成绩。`canonical_model` 不传取最近测过的模型，传 `__all__` 不限模型；`days` 为 30 / 90 / 180，0 为全部。
+返回 `models[]`（最近测过的在前）、`revisions[]{no, at}`（历次改题）、`series[]`（通道 × 思考强度一条线，`points[]` 含 `revision, composite, categories, perf`）。
 
 ### GET /api/text/leaderboard/history
 参数：`provider_model_id`、`suite_id`、`version`、`tier`（默认 `full`）。返回这个通道在这张榜下的历次成绩，最新在前：`[{"score_id", "batch_id", "created_at", "categories", "verdict", "verdict_label"}]`。用来发现间歇性降智或中转偷偷换了上游。

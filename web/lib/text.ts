@@ -19,6 +19,18 @@ export type Suite = {
   error?: string;
 };
 
+/** 挑题测用的题目，不含题面和答案。 */
+export type ProbeInfo = {
+  probe_id: string;
+  category: string;
+  title: string;
+  type: string | null;
+  difficulty: string | null;
+  samples: number;
+  quick: boolean;
+  full: boolean;
+};
+
 export type TargetModel = {
   id: number;
   alias: string;
@@ -38,9 +50,14 @@ export type TargetModel = {
 // 成绩超过这么多天视为过时（和后端 leaderboard.STALE_DAYS 一致）
 export const STALE_DAYS = 30;
 
+/** 接口给的时间；没写时区的按 UTC。 */
+export function parseTime(iso: string): number {
+  return Date.parse(iso.endsWith("Z") || /[+-]\d\d:\d\d$/.test(iso) ? iso : iso + "Z");
+}
+
 export function daysAgo(iso: string | null | undefined): number | null {
   if (!iso) return null;
-  const t = Date.parse(iso.endsWith("Z") || /[+-]\d\d:\d\d$/.test(iso) ? iso : iso + "Z");
+  const t = parseTime(iso);
   return Number.isNaN(t) ? null : Math.floor((Date.now() - t) / 86400000);
 }
 
@@ -120,6 +137,11 @@ export type CodeSummary = {
   items: CodeItem[];
 };
 
+/** 调用失败的错误码里需要单独说明的；其余直接显示错误码。 */
+export function errorLabel(code: string): string {
+  return code === "UPSTREAM_TIMEOUT" ? "上游超时" : code;
+}
+
 export type ToolsSummary = {
   score: number | null;
   // 95% 置信区间（按题重抽样），0 到 100
@@ -129,6 +151,8 @@ export type ToolsSummary = {
   samples: number;
   by_type: Record<string, number>;
   failed_checks: Record<string, number>;
+  // 跑到中转时长上限才断的次数，按 0 分计入
+  upstream_timeouts?: number;
   items: { probe_id: string; type: string | null; samples: number; rate: number | null }[];
 };
 
@@ -314,6 +338,8 @@ export type Channel = {
   protocol_label: string;
   is_reference: boolean;
   reference_tier: string | null;
+  // 测的时候用的思考强度，没单独设为空
+  reasoning_effort?: string;
   progress: { total: number; [status: string]: number };
   perf: Perf;
   fingerprint?: Fingerprint;
@@ -405,6 +431,7 @@ export const POSITION_LABELS: Record<string, string> = {
   start: "开头",
   middle: "中间",
   end: "结尾",
+  updated: "中途改过的",
 };
 
 export function lengthLabel(length: string): string {
@@ -454,12 +481,15 @@ export const VERDICT_LABELS: Record<string, { label: string; badge: string; note
 export const CALIBRATE_TIER = "calibrate";
 // 只画 SVG 的档位：不算能力分，不进榜单排名，画的图进榜单的画廊
 export const DRAW_TIER = "draw";
+// 手动挑题，和后端 suite.PICK_TIER 一致
+export const PICK_TIER = "picked";
 
 export function tierLabel(tier: string | null): string {
   if (tier === "full") return "完整档";
   if (tier === "quick") return "快速档";
   if (tier === CALIBRATE_TIER) return "校准";
   if (tier === DRAW_TIER) return "绘图";
+  if (tier === PICK_TIER) return "挑题";
   return tier || "-";
 }
 

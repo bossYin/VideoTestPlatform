@@ -53,6 +53,19 @@ def output_budget(
     return int(budget)
 
 
+def apply_effort(item: ProbeItem, model: ModelInfo, request: ChatRequest) -> ChatRequest:
+    """带上思考强度和预算：题目里写了以题目为准，否则用模型配置。
+    明确关闭思考的题，以及指纹里只比分词、查缓存的题不带，免得思考占掉很小的输出上限。"""
+    probing = item.category == "fingerprint" and item.data.get("kind") != "reasoning"
+    if request.reasoning is False or probing:
+        return request
+    request.reasoning_effort = str(
+        item.data.get("reasoning_effort") or getattr(model, "reasoning_effort", None) or ""
+    )
+    request.reasoning_budget = getattr(model, "reasoning_budget", None) or None
+    return request
+
+
 def simple_request(item: ProbeItem, model: ModelInfo, **overrides: Any) -> ChatRequest:
     """单轮问答：prompt 必填，system / max_tokens / temperature / reasoning 可在题目里写。"""
     data = item.data

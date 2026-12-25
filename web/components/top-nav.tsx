@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { api, User } from "../lib/api";
-import { IconBook, IconFilm, IconLayers, IconLogout, IconManual, IconPlus, IconSettings, IconSpark, IconTrophy } from "./icons";
+import { IconBook, IconLayers, IconLogo, IconLogout, IconManual, IconPlus, IconSettings, IconSpark, IconTrophy } from "./icons";
 
 export default function TopNav() {
   const pathname = usePathname();
@@ -39,7 +39,7 @@ export default function TopNav() {
     <aside className="sidebar">
       <Link href="/leaderboard" className="sb-brand">
         <span className="sb-logo">
-          <IconFilm size={18} />
+          <IconLogo size={21} />
         </span>
         <span className="sb-brand-text">
           <span className="sb-brand-name">模型测试平台</span>

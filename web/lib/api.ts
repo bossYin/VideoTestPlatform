@@ -59,6 +59,9 @@ export type ModelInfo = {
   context_window: number | null;
   supports_tools: boolean;
   supports_reasoning: boolean;
+  // 空为沿用上游默认
+  reasoning_effort: string | null;
+  reasoning_budget: number | null;
   price_input: number;
   price_output: number;
 };
@@ -130,6 +133,8 @@ export type JobRow = {
   resolution: string;
   seed: number | null;
   has_refs?: boolean;
+  // 从提示词库挑几条测时，这条用的是哪个提示词
+  question?: string | null;
   cost: number | null;
   billing?: PriceUnit;
   latency_ms: number | null;
@@ -151,8 +156,15 @@ export type BatchRef = {
   kind: "image" | "video" | string;
   role: string;
   name: string | null;
+  // 上传的素材有编号，再次提交时用它；链接素材用 url
+  ref_id?: string | null;
   url: string | null;
 };
+
+/** 素材再次提交给接口时的写法。 */
+export function refPayload(ref: { ref_id?: string | null; url?: string | null; kind: string; role: string }) {
+  return ref.ref_id ? { ref_id: ref.ref_id, role: ref.role } : { url: ref.url, kind: ref.kind, role: ref.role };
+}
 
 export type CheckBrief = {
   key: string;
@@ -194,6 +206,11 @@ export type PromptItem = {
   title: string;
   body: string;
   category: string;
+  refs: BatchRef[];
+  // 默认规格，空为没存
+  ratio: string | null;
+  duration: number | null;
+  resolution: string | null;
   created_by: string | null;
   created_at: string | null;
   editable: boolean;
@@ -252,6 +269,8 @@ export type JobDetail = {
 
 export type BatchDetail = {
   prompt: string;
+  // 从提示词库挑的几条；手写提示词的批次为空
+  questions?: { title: string; prompt: string; refs: BatchRef[] }[];
   batch: {
     id: string;
     name: string;

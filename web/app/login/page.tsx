@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { api, ApiError, User } from "../../lib/api";
-import { IconFilm } from "../../components/icons";
+import { IconLogo } from "../../components/icons";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -34,7 +34,7 @@ export default function LoginPage() {
       <section className="login-art">
         <div className="sb-brand" style={{ padding: 0 }}>
           <span className="sb-logo">
-            <IconFilm size={18} />
+            <IconLogo size={21} />
           </span>
           <span className="sb-brand-text">
             <span className="sb-brand-name">模型测试平台</span>
@@ -65,7 +65,7 @@ export default function LoginPage() {
             </div>
           </div>
         </div>
-        <div className="login-foot">内部工具 · 仅限授权成员使用</div>
+        <div className="login-foot">仅限授权成员使用</div>
       </section>
 
       <section className="login-pane">

@@ -26,6 +26,8 @@ out/
 data/
 app.db
 app.db-*
+app.db.bak*
+.work/
 *.sqlite3
 
 # 日志

@@ -21,6 +21,7 @@ import {
   SvgGalleryItem,
   DIFFICULTY_LABELS,
   fmt,
+  errorLabel,
   LEVEL_LABELS,
   lengthLabel,
   levelBadge,
@@ -189,6 +190,7 @@ const ISSUE_LABELS: [string, string][] = [
   ["crash", "崩溃"],
   ["no_code", "没有代码"],
   ["reasoning_exhausted", "思考用完上限"],
+  ["upstream_timeout", "上游超时"],
 ];
 
 function ScoreWithCi({ score, ci }: { score: number | null; ci?: [number, number] | null }) {
@@ -416,7 +418,8 @@ function CodeScoreTable({ channels, cat = "code" }: { channels: Channel[]; cat?:
         <h2 className="section-title">{cat === "contest" ? "竞赛题得分" : "代码题得分"}</h2>
         <div className="card-desc" style={{ margin: 0 }}>
           得分 = 各题通过率的平均（0 到 100），下方小字是 95%
-          置信区间；在沙箱里跑隐藏测试，全部通过才算这次做对。综合分见「综合得分」，多个通道的排名看「榜单」
+          置信区间；在沙箱里跑隐藏测试，全部通过才算这次做对。跑到中转时长上限（约 15
+          分钟）还没做完的记「上游超时」，算 0 分；其他调用失败不计入。综合分见「综合得分」，多个通道的排名看「榜单」
         </div>
       </div>
       <div className="table-wrap">
@@ -514,6 +517,7 @@ function ToolsScoreTable({ channels }: { channels: Channel[] }) {
               const issues = Object.entries(tools.failed_checks)
                 .sort((a, b) => b[1] - a[1])
                 .map(([k, n]) => `${TOOL_CHECK_LABELS[k] || k} ${n}`);
+              if (tools.upstream_timeouts) issues.push(`上游超时 ${tools.upstream_timeouts}`);
               return (
                 <tr key={c.provider_model_id}>
                   <td>{channelName(c)}</td>
@@ -556,8 +560,8 @@ function LongContextTable({ channels }: { channels: Channel[] }) {
       <div style={{ padding: "18px 20px 6px" }}>
         <h2 className="section-title">长上下文</h2>
         <div className="card-desc" style={{ margin: 0 }}>
-          在长文本的开头 / 中间 / 结尾埋一条信息让模型找出来，格子里依次是三个位置的找到率。有效长度 =
-          每个位置都能找到的最大档位；上游报告的输入 token 在长档位明显变少时，判为输入被截断
+          在长文本的开头 / 中间 / 结尾各埋一条信息让模型找出来，新题另有一条中途改过的（第四个数，要答改过后的）。
+          格子里依次是各处的找到率，鼠标放上去看是哪一处。有效长度 = 开头、中间、结尾都能找到的最大档位；上游报告的输入 token 在长档位明显变少时，判为输入被截断
         </div>
       </div>
       <div className="table-wrap">
@@ -612,7 +616,7 @@ function LongContextTable({ channels }: { channels: Channel[] }) {
                         <div className="muted">输入 {tokens(g.prompt_tokens)}</div>
                         {errors.length ? (
                           <div style={{ color: "var(--danger-text)" }}>
-                            失败 {errors.map(([code, n]) => `${code} ×${n}`).join("，")}
+                            失败 {errors.map(([code, n]) => `${errorLabel(code)} ×${n}`).join("，")}
                           </div>
                         ) : null}
                       </td>
@@ -989,7 +993,7 @@ export default function TextReportPage() {
                         {Object.keys(c.perf.errors).length ? (
                           <div className="muted" style={{ fontSize: 12 }}>
                             {Object.entries(c.perf.errors)
-                              .map(([code, n]) => `${code} × ${n}`)
+                              .map(([code, n]) => `${errorLabel(code)} × ${n}`)
                               .join("，")}
                           </div>
                         ) : null}

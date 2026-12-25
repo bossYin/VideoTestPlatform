@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -30,6 +31,10 @@ CALIBRATE_SAMPLES = 1
 # 内置的「绘图」档位：只画 SVG（鹈鹕测试），每题画一张，几分钟出图，不算能力分、不进榜单排名
 DRAW_TIER = "draw"
 DRAW_SAMPLES = 1
+# 手动挑题：不按档位选，建批次时直接给题目 ID。成绩只在报告里看，不进榜单
+PICK_TIER = "picked"
+# 计入能力分的类别；只有这些题变了才算改题
+SCORED_CATEGORIES = ("code", "contest", "tools", "long_context")
 
 
 class SuiteError(ValueError):
@@ -106,6 +111,34 @@ class Suite:
         plan = full.categories.get("code") if full else None
         return plan.tags if plan else None
 
+    def scored_hash(self) -> str:
+        """计分题和完整档的内容标识。只改指纹题、画图题、说明或题目顺序时不变，趋势图据此判断有没有改题。"""
+        full = self.tiers.get("full")
+        plans = {c: str(full.categories.get(c)) if full else "" for c in SCORED_CATEGORIES}
+        parts = sorted(_content(i) for c in SCORED_CATEGORIES for i in self.items.get(c, []))
+        raw = json.dumps([plans, parts], sort_keys=True, ensure_ascii=False)
+        return hashlib.sha256(raw.encode()).hexdigest()[:VERSION_LENGTH]
+
+    def default_samples(self, item: ProbeItem) -> int:
+        """单独挑一道题时跑几次：题目自己写的优先，其次按完整档。"""
+        full = self.tiers.get("full")
+        plan = full.categories.get(item.category) if full else None
+        return item.samples or (plan.samples if plan else 1)
+
+    def pick(self, probe_ids: list[str]) -> list[tuple[ProbeItem, int]]:
+        """按题目 ID 挑题，保持题库里的顺序。"""
+        wanted = set(probe_ids)
+        chosen = [
+            (item, self.default_samples(item))
+            for category in CATEGORIES
+            for item in self.items.get(category, [])
+            if item.probe_id in wanted
+        ]
+        missing = wanted - {item.probe_id for item, _ in chosen}
+        if missing:
+            raise SuiteError(f"题库「{self.name}」里没有这些题：{'、'.join(sorted(missing))}")
+        return chosen
+
     def select(self, tier_key: str) -> list[tuple[ProbeItem, int]]:
         """按档位选题：返回 (题目, 采样次数)。题目自己写了 samples 时以题目为准（校准档除外）。"""
         tier = self.all_tiers().get(tier_key)
@@ -125,6 +158,13 @@ class Suite:
             else:
                 chosen.extend((item, item.samples or plan.samples) for item in picked)
         return chosen
+
+
+def _content(item: ProbeItem) -> str:
+    """影响得分的内容；标题、难度、标签和参考答案不算。"""
+    ignored = {"title", "difficulty", "tags", "solution", "note"}
+    data = {k: v for k, v in item.data.items() if k not in ignored}
+    return json.dumps([item.probe_id, data], sort_keys=True, ensure_ascii=False, default=str)
 
 
 def _tags(item: ProbeItem) -> list[str]:
@@ -324,6 +364,27 @@ def list_suites() -> list[dict[str, Any]]:
     if any(not s["builtin"] and "error" not in s for s in result):
         result = [s for s in result if not s["builtin"]]
     return result
+
+
+def list_probes(suite_id: str) -> list[dict[str, Any]]:
+    """挑题用的题目列表，不含题面、测试和答案。"""
+    suite = get_suite(suite_id)
+    quick = {i.probe_id for i, _ in suite.select("quick")} if "quick" in suite.tiers else set()
+    full = {i.probe_id for i, _ in suite.select("full")} if "full" in suite.tiers else set()
+    return [
+        {
+            "probe_id": item.probe_id,
+            "category": category,
+            "title": str(item.data.get("title") or ""),
+            "type": item.data.get("type") or item.data.get("kind"),
+            "difficulty": item.data.get("difficulty"),
+            "samples": suite.default_samples(item),
+            "quick": item.probe_id in quick,
+            "full": item.probe_id in full,
+        }
+        for category in CATEGORIES
+        for item in suite.items.get(category, [])
+    ]
 
 
 def _tier_info(suite: Suite, key: str, label: str) -> dict[str, Any]:

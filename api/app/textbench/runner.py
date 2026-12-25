@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -25,6 +26,7 @@ from .adapters.base import ChatResult
 from .probes import get_probe
 from .probes.base import request_from_json
 from .suite import ProbeItem, Suite, SuiteError, get_suite
+from .timeouts import SCORED, UPSTREAM_TIMEOUT, hit_limit, timeout_grade
 
 log = logging.getLogger(__name__)
 
@@ -166,6 +168,26 @@ async def _fail(
     await refresh_text_batch(session, job.batch_id)
 
 
+async def _fail_call(
+    session: AsyncSession,
+    job: TextJob,
+    item: ProbeItem,
+    elapsed_s: float,
+    code: str,
+    message: str,
+    retryable: bool,
+) -> None:
+    """一次调用失败：跑到中转时长上限才断的记成上游超时（0 分、不重试），其他照旧。"""
+    if not hit_limit(elapsed_s, retryable=retryable, code=code):
+        await _fail(session, job, code, message, retryable)
+        return
+    job.score = 0.0 if item.category in SCORED else None
+    job.grade_json = timeout_grade(item)
+    job.latency_ms = int(elapsed_s * 1000)
+    reason = f"跑了 {elapsed_s:.0f} 秒被上游断开，按没做出来记 0 分。上游返回：{message}"
+    await _fail(session, job, UPSTREAM_TIMEOUT, reason, False)
+
+
 async def run_text_job(
     claim: TextClaim,
     http: httpx.AsyncClient,
@@ -210,18 +232,25 @@ async def run_text_job(
             request = prepare(item, request)
         follow_up = getattr(probe, "follow_up", None)
         results: list[ChatResult] = []
+        started = time.monotonic()
         try:
             while request is not None:
+                # 时长上限是按单次请求算的，多轮题每一轮重新计时
+                started = time.monotonic()
                 results.append(await adapter.chat(request))
                 request = follow_up(item, request, results) if follow_up else None
         except ProviderError as exc:
-            await _fail(session, job, exc.code, exc.message, exc.retryable)
+            elapsed = time.monotonic() - started
+            await _fail_call(session, job, item, elapsed, exc.code, exc.message, exc.retryable)
             return
         except httpx.TimeoutException:
-            await _fail(session, job, "TIMEOUT", f"超过 {provider.timeout_s} 秒没有返回", True)
+            elapsed = time.monotonic() - started
+            message = f"超过 {provider.timeout_s} 秒没有返回"
+            await _fail_call(session, job, item, elapsed, "TIMEOUT", message, True)
             return
         except httpx.HTTPError as exc:
-            await _fail(session, job, "NETWORK", f"网络错误：{exc}", True)
+            elapsed = time.monotonic() - started
+            await _fail_call(session, job, item, elapsed, "NETWORK", f"网络错误：{exc}", True)
             return
 
         _store_result(job, results)

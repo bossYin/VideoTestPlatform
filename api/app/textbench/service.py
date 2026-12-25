@@ -18,8 +18,9 @@ from .probes import fingerprint, get_probe
 from .probes import long_context as long_probe
 from .probes import svg as svg_probe
 from .probes import tools as tools_probe
-from .probes.base import request_to_json
-from .suite import CALIBRATE_TIER, DRAW_TIER, SuiteError, get_suite
+from .probes.base import apply_effort, request_to_json
+from .suite import CALIBRATE_TIER, DRAW_TIER, PICK_TIER, SuiteError, get_suite
+from .timeouts import job_score
 
 TIER_ORDER = {"A": 0, "B": 1}
 
@@ -142,12 +143,17 @@ async def create_text_batch(
     model_ids: list[int],
     suite_id: str,
     tier: str,
+    probe_ids: list[str] | None = None,
 ) -> dict[str, Any]:
     if not model_ids:
         raise _fail("请至少选择一个代码生成模型")
+    if tier == PICK_TIER and not probe_ids:
+        raise _fail("请至少选择一道题")
+    if tier != PICK_TIER and probe_ids:
+        raise _fail("只有挑题测才能指定题目")
     try:
         suite = get_suite(suite_id)
-        selection = suite.select(tier)
+        selection = suite.pick(probe_ids or []) if tier == PICK_TIER else suite.select(tier)
     except SuiteError as exc:
         raise _fail(str(exc)) from exc
     if not selection:
@@ -188,7 +194,7 @@ async def create_text_batch(
             request = probe.build(item, model)
             if request is None:
                 continue
-            payload = request_to_json(request)
+            payload = request_to_json(apply_effort(item, model, request))
             tokens_in, tokens_out = _estimate_tokens(payload)
             estimate_input = getattr(probe, "estimate_input_tokens", None)
             if estimate_input is not None:
@@ -209,8 +215,10 @@ async def create_text_batch(
                         request_json=payload,
                     )
                 )
+    if not jobs:
+        raise _fail("选中的模型都不支持这些题，没有可跑的")
     batch.total_jobs = len(jobs)
-    batch.stats_json = {"estimated_cost": round(cost, 4)}
+    batch.stats_json = {"estimated_cost": round(cost, 4), "scored_hash": suite.scored_hash()}
     session.add_all(jobs)
     await session.commit()
     return {
@@ -254,6 +262,15 @@ def _call_stat(job: TextJob) -> perf.CallStat:
     )
 
 
+def _effort(jobs: list[TextJob]) -> str:
+    """这个通道测的时候用的思考强度（建批次时写进请求，之后改模型配置不影响）；没设为空。"""
+    for job in jobs:
+        effort = (job.request_json or {}).get("reasoning_effort")
+        if effort and job.category != "fingerprint":
+            return str(effort)
+    return ""
+
+
 def _long_row(job: TextJob, items: dict[str, dict[str, Any]]) -> dict[str, Any]:
     grade = job.grade_json or {}
     data = items.get(job.probe_id, {})
@@ -264,7 +281,8 @@ def _long_row(job: TextJob, items: dict[str, dict[str, Any]]) -> dict[str, Any]:
         "length": grade.get("length") or long_probe.length_label(data.get("length", 0)),
         "position": grade.get("position") or data.get("position") or "middle",
         "target": long_probe.request_target(job.request_json),
-        "score": job.score if ok else None,
+        "score": job_score(job),
+        "checks": grade.get("checks"),
         "prompt_tokens": (job.usage_json or {}).get("prompt_tokens") if ok else None,
         "error_code": job.error_code if job.status == "failed" else None,
     }
@@ -336,6 +354,7 @@ async def batch_report(
                 "protocol_label": protocol_info(provider.protocol)["label"],
                 "is_reference": any(j.is_reference for j in rows),
                 "reference_tier": model.reference_tier,
+                "reasoning_effort": _effort(rows),
                 "progress": {"total": len(rows), **counts},
                 "perf": perf.summarize(
                     [_call_stat(j) for j in rows], model.price_input, model.price_output
@@ -390,10 +409,7 @@ async def batch_report(
             rows = [j for j in channel["_rows"] if j.category == category]
             if rows:
                 channel[category] = summarize(
-                    [
-                        (j.probe_id, j.score if j.status == "succeeded" else None, j.grade_json)
-                        for j in rows
-                    ]
+                    [(j.probe_id, job_score(j), j.grade_json) for j in rows]
                 )
         long_rows = [
             j
@@ -442,6 +458,7 @@ async def batch_report(
             "label": f"{ref['provider_name']} / {ref['alias']}",
             "tier": ref["reference_tier"] or "C",
             "rates": scores.channel_rates(ref),
+            "reasoning_effort": ref["reasoning_effort"],
             "cache_suspect": ((ref.get("fingerprint") or {}).get("cache") or {}).get("status")
             == "suspect",
         }
@@ -524,7 +541,7 @@ def _calibration(jobs: list[TextJob], channels: list[dict[str, Any]]) -> dict[st
         calibrate.Sample(
             probe_id=j.probe_id,
             channel=str(j.provider_model_id),
-            score=j.score if j.status == "succeeded" else None,
+            score=job_score(j),
         )
         for j in code_jobs
     ]

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { rateSvg, SVG_ERROR_LABELS, SvgEntry, SvgGalleryItem, SvgRating, svgAspect, svgDataUrl } from "../lib/text";
+import { errorLabel, rateSvg, SVG_ERROR_LABELS, SvgEntry, SvgGalleryItem, SvgRating, svgAspect, svgDataUrl } from "../lib/text";
 
 export type RateFn = (jobId: string, score: number | null) => void;
 
@@ -137,7 +137,7 @@ export function SvgPicture({
           {!finished
             ? "生成中…"
             : entry.status === "failed"
-              ? `调用失败${entry.error ? `（${entry.error}）` : ""}`
+              ? `调用失败${entry.error ? `（${errorLabel(entry.error)}）` : ""}`
               : entry.status === "cancelled"
                 ? "已取消"
                 : SVG_ERROR_LABELS[entry.error || ""] || "没有画出图"}

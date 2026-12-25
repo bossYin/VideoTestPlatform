@@ -22,6 +22,15 @@ from .base import (
 DEFAULT_PATH = "/v1/messages"
 API_VERSION = "2023-06-01"
 MIN_THINKING_BUDGET = 1024
+# 这个协议没有强度档位，换算成思考预算
+EFFORT_BUDGETS = {
+    "minimal": 1024,
+    "low": 2048,
+    "medium": 8192,
+    "high": 16384,
+    "xhigh": 32768,
+    "max": 49152,
+}
 
 _FINISH: dict[str, FinishReason] = {
     "end_turn": "stop",
@@ -108,9 +117,14 @@ class AnthropicMessagesAdapter(TextAdapter):
             body["system"] = req.system
         if req.temperature is not None:
             body["temperature"] = req.temperature
-        if req.reasoning:
-            # 思考预算至少 1024，且必须小于 max_tokens
-            budget = max(MIN_THINKING_BUDGET, max_tokens // 2)
+        effort = "" if req.reasoning_effort == "none" else req.reasoning_effort
+        if req.reasoning or (req.reasoning is None and (effort or req.reasoning_budget)):
+            # 思考预算：配了就用配的，其次按强度换算，都没有时取一半；至少 1024，且必须小于 max_tokens
+            budget = (
+                req.reasoning_budget
+                or EFFORT_BUDGETS.get(effort)
+                or max(MIN_THINKING_BUDGET, max_tokens // 2)
+            )
             if max_tokens <= budget:
                 max_tokens = budget + max_tokens
             body["thinking"] = {"type": "enabled", "budget_tokens": budget}

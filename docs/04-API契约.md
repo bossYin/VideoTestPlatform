@@ -123,7 +123,8 @@ Base：`/api`。全部 JSON，时间 ISO-8601 UTC。登录态走 HttpOnly Cookie
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | GET | `/api/prompts?category=` | 列表 |
-| POST | `/api/prompts` | 新增 |
+| POST | `/api/prompts` | 新增；可带 `references`、`ratio`、`duration`、`resolution` |
+| POST | `/api/prompts/from-job` | 把一次生成的提示词、素材和规格存入：`{job_id, title, category?}` |
 | PATCH | `/api/prompts/{id}` | 修改 |
 | DELETE | `/api/prompts/{id}` | 删除 |
 
@@ -176,18 +177,14 @@ Base：`/api`。全部 JSON，时间 ISO-8601 UTC。登录态走 HttpOnly Cookie
 ### POST /api/batches/{id}/cancel
 取消所有非终态任务。
 
-### POST /api/batches/{id}/retry-failed
-把 failed/timeout 重新置为 pending，`retry_count` 不变。
-
 ## 4.6 任务
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET | `/api/jobs?batch_id=&status=&provider_id=` | 列表 |
 | GET | `/api/jobs/{id}` | 详情，含 assets / inspection / review |
 | POST | `/api/jobs/{id}/retry` | 单条重试 |
-| POST | `/api/jobs/{id}/cancel` | 单条取消 |
-| GET | `/api/jobs/{id}/raw` | 原始请求/响应（admin） |
+| POST | `/api/jobs/{id}/fetch-asset` | 重新下载成片，不重新生成 |
+| POST | `/api/jobs/{id}/inspect` | 重新检测 |
 
 详情响应：
 ```json
@@ -205,7 +202,7 @@ Base：`/api`。全部 JSON，时间 ISO-8601 UTC。登录态走 HttpOnly Cookie
 
 ### GET /api/assets/{id}/file
 返回视频，支持 `Range`，用于拖动进度。`Content-Type: video/mp4`，`Accept-Ranges: bytes`。
-未登录 401；非本人批次按角色放行（v1 全团队可见）。
+未登录 401；非本人批次按角色放行（全团队可见）。
 
 ### GET /api/assets/{id}/thumb
 封面 JPEG，宽度 480。
@@ -234,27 +231,14 @@ data: {"batch_id":"b_...","status":"done","summary":{...}}
 event: ping
 data: {}
 ```
-实现：服务端每 1 秒查 `updated_at > last_seen` 的 job，最多推 50 条；15 秒无事件发 ping。前端 `EventSource`，断线自动重连并用 `Last-Event-ID` 或全量刷新兜底。
+实现：服务端每 1 秒查 `updated_at > last_seen` 的 job，最多推 50 条；15 秒无事件发 ping。前端 `EventSource`，断线自动重连，重连后全量刷新一次。
 
-## 4.10 榜单
-
-### GET /api/stats/providers?days=30
-```json
-[{
-  "provider_id": 1, "name": "百度VOD",
-  "jobs": 120, "succeeded": 115, "success_rate": 0.958,
-  "p50_ms": 165000, "p95_ms": 240000,
-  "avg_cost": 3.5, "red_rate": 0.06, "yellow_rate": 0.18,
-  "avg_review": 3.7
-}]
-```
-
-## 4.11 导出
+## 4.10 导出
 
 ### GET /api/batches/{id}/export.xlsx
 列：任务 ID、平台、模型、提示词、比例、时长、分辨率、状态、耗时、成本、实际宽高、实际时长、码率、编码器、SHA256、检测结论、红灯项、四维评分、备注。
 
-## 4.12 代码生成模型测评
+## 4.11 代码生成模型测评
 
 接口路径沿用 `/api/text/*`（代码里统称 text），需登录。
 
@@ -267,6 +251,10 @@ data: {}
   "tiers": [{"key": "quick", "label": "快速", "calls_per_model": 10}]
 }]
 ```
+
+### GET /api/text/suites/{id}/probes
+
+挑题测用的题目列表：`probe_id, category, title, type, difficulty, samples, quick, full`，不含题面和答案。
 
 ### GET /api/text/targets
 按标准模型分组列出代码生成模型，标出每组的参照通道，以及每个通道在各题库版本、档位下最新一次成绩的时间（新建页据此提示「不必重跑」）。
@@ -290,6 +278,8 @@ data: {}
 **只跑勾选的通道**，不再自动带参照。勾选的通道里标了参照（A、B 级）的，记为本批次的参照，跑完就是新的原厂基准，`references` 是它们的个数。不支持思考的模型跳过思考题。
 
 `tier` 可选题库定义的档位，以及两个内置档位：`draw`（绘图：只画全部 SVG 题，每题画一张；不算能力分、不写 `text_scores`、没有真伪结论，画的图进榜单画廊）和 `calibrate`（校准：每题 1 次；完整档的代码题写了 `tags` 时只跑完整档那些题，否则跑全部代码题）。校准批次不分参照，`references` 为 0。
+
+`tier` 传 `picked` 时用 `probe_ids` 指定题目，其他档位不能带。
 
 ### GET /api/text/batches
 分页列出代码生成批次，字段同视频批次列表，另有 `suite_id`、`tier`。视频的 `/api/batches` 不再返回代码生成批次。
@@ -321,11 +311,11 @@ data: {}
   "score": 80.0, "items_graded": 5, "items_total": 5, "samples": 10,
   "by_type": {"bugfix": 75.0, "algo": 75.0, "modify": 100.0},
   "by_difficulty": {"medium": 100.0, "hard": 50.0},
-  "statuses": {"ok": 10, "error": 0, "timeout": 0, "crash": 0, "no_code": 0, "reasoning_exhausted": 0}, "truncated": 0,
+  "statuses": {"ok": 10, "error": 0, "timeout": 0, "crash": 0, "no_code": 0, "reasoning_exhausted": 0, "upstream_timeout": 0}, "truncated": 0,
   "items": [{"probe_id": "code/lru-cache", "type": "bugfix", "difficulty": "hard", "samples": 2, "rate": 0.5}]
 }
 ```
-`score` 是各题通过率的平均（0 到 100）；调用失败的不计入。
+`score` 是各题通过率的平均（0 到 100）；调用失败的不计入，但上游超时（`UPSTREAM_TIMEOUT`）按 0 分计入，次数在 `statuses.upstream_timeout`；工具调用题的次数在 `tools.upstream_timeouts`。
 
 有工具调用题时多一个 `tools` 字段：
 ```json
@@ -450,7 +440,7 @@ data: {}
 `rating` 是通道的人工评分：每题第一张图的平均分再取平均（每张图权重相同），没评过为 `null`；`rated` 是评过的图数，`reviews` 是评分总人次。`by_rating` 是按评分从高到低的通道顺序（同分时人次多的在前），没评过的在最后。
 
 ### PUT /api/text/jobs/{job_id}/review
-给一张 SVG 图打分（T7b）。请求 `{"score": 1..5 或 null, "comment": "可选，最多 500 字"}`；每人每张图一个分，再打覆盖，`score` 为 `null` 撤销自己的评分。返回这张图的最新评分：
+给一张 SVG 图打分。请求 `{"score": 1..5 或 null, "comment": "可选，最多 500 字"}`；每人每张图一个分，再打覆盖，`score` 为 `null` 撤销自己的评分。返回这张图的最新评分：
 ```json
 {"job_id": "tj_...", "rating": 4.5, "rating_count": 2, "my_score": 5}
 ```
@@ -465,10 +455,15 @@ data: {}
 ### DELETE /api/text/leaderboard/drawings
 仅 admin。参数：`suite_id`、`provider_model_id`。删掉这个通道在该题库画过的全部 SVG 及评分（报告里的画廊也一起没了）。返回 `{"removed": 条数}`，没有图时 404。
 
+### GET /api/text/leaderboard/timeline?suite_id=&canonical_model=&days=
+
+完整档的历次成绩。`canonical_model` 不传取最近测过的模型，传 `__all__` 不限模型；`days` 为 30 / 90 / 180，0 为全部。
+返回 `models[]`（最近测过的在前）、`revisions[]{no, at}`（历次改题）、`series[]`（通道 × 思考强度一条线，`points[]` 含 `revision, composite, categories, perf`）。
+
 ### GET /api/text/leaderboard/history
 参数：`provider_model_id`、`suite_id`、`version`、`tier`（默认 `full`）。返回这个通道在这张榜下的历次成绩，最新在前：`[{"score_id", "batch_id", "created_at", "categories", "verdict", "verdict_label"}]`。用来发现间歇性降智或中转偷偷换了上游。
 
-## 4.13 错误码
+## 4.12 错误码
 
 | code | HTTP | 含义 |
 |---|---|---|
@@ -488,6 +483,7 @@ data: {}
 | `ASSET_EXPIRED` | 410 | 上游链接已过期 |
 | `UNEXPECTED_RESPONSE` | 502 | 代码生成平台返回的不是预期格式（如网关网页） |
 | `TIMEOUT` / `NETWORK` | — | 代码生成调用超时或网络错误，记在 `text_jobs.error_code`，自动重试 |
+| `UPSTREAM_TIMEOUT` | — | 代码生成调用跑到中转的时长上限（约 15 分钟）才被断开；不重试，按 0 分计入 |
 | `SUITE_CHANGED` | — | 建批次后题库被修改，未执行的任务失败 |
 | `INTERNAL` | 500 | 未预期错误 |
 

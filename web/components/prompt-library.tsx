@@ -1,21 +1,39 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { api, ApiError, PromptItem } from "../lib/api";
+import { api, ApiError, BatchRef, PromptItem, refPayload } from "../lib/api";
 
 type Props = {
   open: boolean;
   /** 打开时直接进入“保存当前提示词”表单，并预填这段文字。 */
   saveText?: string | null;
   onClose: () => void;
-  onPick: (body: string) => void;
+  onPick: (item: PromptItem) => void;
+  /** 一次测几条：勾选后整批带走。 */
+  onPickMany: (items: PromptItem[]) => void;
+  /** 保存当前提示词时一起存下的素材和规格。 */
+  current: { refs: BatchRef[]; ratio: string; duration: number; resolution: string };
 };
 
-type Form = { id: number | null; title: string; category: string; body: string };
+type Form = {
+  id: number | null;
+  title: string;
+  category: string;
+  body: string;
+  refs: BatchRef[];
+  spec: { ratio: string | null; duration: number | null; resolution: string | null };
+};
 
-const EMPTY: Form = { id: null, title: "", category: "", body: "" };
+const NO_SPEC = { ratio: null, duration: null, resolution: null };
+const EMPTY: Form = { id: null, title: "", category: "", body: "", refs: [], spec: NO_SPEC };
 
-export default function PromptLibrary({ open, saveText, onClose, onPick }: Props) {
+export function specText(p: { ratio: string | null; duration: number | null; resolution: string | null }): string {
+  return [p.ratio, p.duration ? p.duration + "s" : "", p.resolution].filter(Boolean).join(" · ");
+}
+
+export default function PromptLibrary({ open, saveText, onClose, onPick, onPickMany, current }: Props) {
+  // 勾选的整条存下来，换搜索词、换分类后仍然在
+  const [checked, setChecked] = useState<PromptItem[]>([]);
   const [items, setItems] = useState<PromptItem[]>([]);
   const [categories, setCategories] = useState<string[]>([]);
   const [category, setCategory] = useState("");
@@ -48,9 +66,13 @@ export default function PromptLibrary({ open, saveText, onClose, onPick }: Props
 
   useEffect(() => {
     if (open && saveText != null) {
-      setForm({ ...EMPTY, body: saveText, category: category });
+      const { refs, ...spec } = current;
+      setForm({ ...EMPTY, body: saveText, category: category, refs, spec });
     }
-    if (!open) setForm(null);
+    if (!open) {
+      setForm(null);
+      setChecked([]);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, saveText]);
 
@@ -66,6 +88,8 @@ export default function PromptLibrary({ open, saveText, onClose, onPick }: Props
         title: form.title.trim(),
         body: form.body.trim(),
         category: form.category.trim() || null,
+        references: form.refs.map(refPayload),
+        ...form.spec,
       });
       if (form.id == null) {
         await api("/api/prompts", { method: "POST", body: payload });
@@ -153,6 +177,30 @@ export default function PromptLibrary({ open, saveText, onClose, onPick }: Props
               />
               <div className="muted">{form.body.length} / 2000</div>
             </div>
+            <div className="field">
+              <label>参考素材和默认规格</label>
+              {form.refs.length ? (
+                <div className="chip-row">
+                  {form.refs.map((ref) => (
+                    <button
+                      key={ref.key + ref.role}
+                      type="button"
+                      className="chip"
+                      title="点击去掉这份素材"
+                      onClick={() => setForm({ ...form, refs: form.refs.filter((r) => r !== ref) })}
+                    >
+                      {ref.kind === "video" ? "视频" : "图片"} · {ref.name || "素材"} ×
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <span className="muted">没有素材</span>
+              )}
+              <div className="hint">
+                {specText(form.spec) ? `默认规格 ${specText(form.spec)}` : "没存默认规格"}
+                。要换素材，请在工作台加好后重新存入。
+              </div>
+            </div>
             <div className="row-actions">
               <button className="btn btn-primary" disabled={busy} onClick={save}>
                 {busy ? "保存中…" : "保存"}
@@ -188,20 +236,55 @@ export default function PromptLibrary({ open, saveText, onClose, onPick }: Props
           </p>
         ) : null}
 
+        {checked.length ? (
+          <div className="notice" style={{ marginBottom: 12, display: "flex", gap: 8, alignItems: "center" }}>
+            <span>已勾选 {checked.length} 条</span>
+            <button
+              className="btn btn-primary btn-sm"
+              onClick={() => {
+                onPickMany(checked);
+                onClose();
+              }}
+            >
+              一起测这几条
+            </button>
+            <button className="btn btn-sm" onClick={() => setChecked([])}>
+              清空
+            </button>
+          </div>
+        ) : null}
+
         {items.map((item) => (
           <div className="prompt-item" key={item.id}>
             <div className="prompt-item-head">
-              <strong>{item.title}</strong>
+              <label className="checkbox" style={{ marginBottom: 0 }}>
+                <input
+                  type="checkbox"
+                  checked={checked.some((c) => c.id === item.id)}
+                  onChange={(e) =>
+                    setChecked((prev) => (e.target.checked ? [...prev, item] : prev.filter((c) => c.id !== item.id)))
+                  }
+                />
+                <strong>{item.title}</strong>
+              </label>
               {item.category ? <span className="badge">{item.category}</span> : null}
             </div>
             <div className="prompt-body">{item.body}</div>
             <div className="prompt-item-foot">
-              <span className="muted">{item.created_by || "-"}</span>
+              <span className="muted">
+                {[
+                  item.created_by || "-",
+                  item.refs.length ? `${item.refs.length} 份素材` : "",
+                  specText(item),
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </span>
               <div className="row-actions">
                 <button
                   className="btn btn-primary btn-sm"
                   onClick={() => {
-                    onPick(item.body);
+                    onPick(item);
                     onClose();
                   }}
                 >
@@ -212,7 +295,14 @@ export default function PromptLibrary({ open, saveText, onClose, onPick }: Props
                     <button
                       className="btn btn-sm"
                       onClick={() =>
-                        setForm({ id: item.id, title: item.title, category: item.category, body: item.body })
+                        setForm({
+                          id: item.id,
+                          title: item.title,
+                          category: item.category,
+                          body: item.body,
+                          refs: item.refs,
+                          spec: { ratio: item.ratio, duration: item.duration, resolution: item.resolution },
+                        })
                       }
                     >
                       编辑

@@ -177,6 +177,20 @@ export default function RunPage() {
     }
   }
 
+  async function saveToLibrary() {
+    if (!openId) return;
+    const title = window.prompt("给这条提示词起个标题（素材和规格会一起存）", "");
+    if (!title?.trim()) return;
+    setDrawerError("");
+    try {
+      await api("/api/prompts/from-job", { method: "POST", body: JSON.stringify({ job_id: openId, title: title.trim() }) });
+      setActionMsg("已把「" + title.trim() + "」存入提示词库，新建测试时可以直接选");
+      closeDrawer();
+    } catch (err) {
+      setDrawerError(err instanceof ApiError ? err.message : "保存失败");
+    }
+  }
+
   function closeDrawer() {
     setOpenId(null);
     setJobDetail(null);
@@ -410,6 +424,23 @@ export default function RunPage() {
         </div>
       ) : null}
 
+      {detail.questions?.length ? (
+        <div className="card" style={{ marginTop: 16 }}>
+          <div className="section-title">
+            本批提示词<span className="count">{detail.questions.length}</span>
+          </div>
+          {detail.questions.map((q, i) => (
+            <div className="prompt-item" key={i}>
+              <div className="prompt-item-head">
+                <strong>{q.title}</strong>
+                {q.refs.length ? <span className="badge">{q.refs.length} 份素材</span> : null}
+              </div>
+              <div className="prompt-body">{q.prompt}</div>
+            </div>
+          ))}
+        </div>
+      ) : null}
+
       <div className="card-head" style={{ marginTop: 28 }}>
         <h2 className="section-title">
           生成结果<span className="count">{detail.jobs.length}</span>
@@ -448,6 +479,7 @@ export default function RunPage() {
                 <div className="job-provider">{job.provider}</div>
                 <div className="job-name">{job.model}</div>
                 <div className="job-meta">
+                  {job.question ? <span className="tag">{job.question}</span> : null}
                   <span className="tag">{job.ratio}</span>
                   <span className="tag">{job.duration}s</span>
                   <span className="tag">{job.resolution || "-"}</span>
@@ -549,6 +581,18 @@ export default function RunPage() {
                     ))}
                   </div>
                 ) : null}
+
+                <div className="drawer-section">
+                  <div className="card-head">
+                    <h3 className="section-title">提示词</h3>
+                    <button className="btn btn-sm" onClick={saveToLibrary}>
+                      存入提示词库
+                    </button>
+                  </div>
+                  <div className="batch-prompt" title={jobDetail.prompt}>
+                    {jobDetail.prompt}
+                  </div>
+                </div>
 
                 <div className="drawer-section">
                   <div className="section-title">自动检测</div>

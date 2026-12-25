@@ -46,13 +46,6 @@ export const IconLogout = (p: IconProps) => (
   </svg>
 );
 
-export const IconFilm = (p: IconProps) => (
-  <svg {...base(p)}>
-    <rect x="3" y="4" width="18" height="16" rx="3" />
-    <path d="M10 9.5v5l4.5-2.5z" fill="currentColor" stroke="none" />
-  </svg>
-);
-
 export const IconPlay = (p: IconProps) => (
   <svg {...base(p)}>
     <path d="M7 4.5v15l12-7.5z" fill="currentColor" />
@@ -194,5 +187,13 @@ export const IconManual = (p: IconProps) => (
   <svg {...base(p)}>
     <path d="M12 6.5C10.3 5.2 7.7 4.6 4 4.8v13.4c3.7-.2 6.3.4 8 1.8 1.7-1.4 4.3-2 8-1.8V4.8c-3.7-.2-6.3.4-8 1.7z" />
     <path d="M12 6.5V20" />
+  </svg>
+);
+
+/** 平台标志：三把刻度尺，竖线位置不同。 */
+export const IconLogo = ({ size = 22 }: { size?: number }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeLinecap="round" aria-hidden>
+    <path d="M4 6.5h16M4 12h16M4 17.5h16" strokeWidth="1.6" opacity=".5" />
+    <path d="M17 4v5M12.5 9.5v5M7.5 15v5" strokeWidth="2.8" />
   </svg>
 );

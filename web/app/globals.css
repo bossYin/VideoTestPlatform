@@ -116,8 +116,7 @@ body:has(.sidebar) .app-main { padding-left: var(--sidebar-w); }
 .sb-logo {
   width: 32px; height: 32px; border-radius: 9px; flex: none;
   display: grid; place-items: center; color: #fff;
-  background: linear-gradient(140deg, #7275ff 0%, #4b4ef6 55%, #2f30b8 100%);
-  box-shadow: 0 6px 16px -4px rgba(75, 78, 246, .7), inset 0 1px 0 rgba(255,255,255,.25);
+  background: #0b6579;
 }
 .sb-brand-text { display: flex; flex-direction: column; line-height: 1.2; min-width: 0; }
 .sb-brand-name { font-size: 14px; font-weight: 700; letter-spacing: .01em; white-space: nowrap; }
